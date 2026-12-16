@@ -1,0 +1,48 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 108e7caf2f9cdaa49b4521c00a0ece96, type: 3}
+  m_Name: Case04_MidnightOverdose_Pro
+  m_EditorClassIdentifier: TraumaCraft.Scripts::TraumaCraft.Simulation.TraumaCaseSO
+  CaseId: case_04_overdose
+  CaseNumber: 4
+  CaseTitle: Midnight Overdose
+  DiagnosisSubtitle: "Opioid Respiratory Depression \u2192 Asystole"
+  ClinicalBriefing: 31M found unresponsive with pinpoint pupils, RR 4/min, SpO2 62%, rapidly deteriorating into hypoxic Asystole (Flatline).
+  IsProLocked: 1
+  IsSandboxMode: 0
+  InitialHeartRate: 44
+  InitialSystolicBP: 74
+  InitialDiastolicBP: 42
+  InitialBloodVolume: 4950
+  InitialSpO2: 62
+  InitialRespiratoryRate: 4
+  InitialCoreTemp: 36.2
+  InitialRhythm: 2
+  ExternalBleedRate: 0
+  InternalBleedRate: 0
+  PneumothoraxSeverity: 0
+  AirwayObstruction: 0.25
+  AnaphylaxisSeverity: 0
+  OpioidToxicity: 0.95
+  NeurogenicVagalTone: 0.4
+  ArrhythmiaInstability: 0
+  TargetStabilizeSeconds: 80
+  RequiredStableHoldSeconds: 5
+  RequireZeroExternalBleed: 0
+  RequireZeroInternalBleed: 0
+  RequirePneumothoraxCleared: 0
+  RequireUltrasoundDiagnosis: 0
+  MedicalLearningSummary: "Why Asystole shouldn't be shocked: Flatline has zero electrical activity to reset \u2014 shocking only wastes critical perfusion time. Naloxone reverses opioid \u03BC-receptor respiratory arrest while CPR + Epinephrine restore myocardial excitability."
+  KeyClinicalSteps:
+  - Ventilate with Ambu-Bag immediately
+  - Administer Naloxone (Narcan) IV
+  - 'If Asystole occurs: CPR + Epinephrine (NEVER shock flatline!)'

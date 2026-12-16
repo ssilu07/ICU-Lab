@@ -1,0 +1,48 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 108e7caf2f9cdaa49b4521c00a0ece96, type: 3}
+  m_Name: Case05_ConstructionSiteFall_Pro
+  m_EditorClassIdentifier: TraumaCraft.Scripts::TraumaCraft.Simulation.TraumaCaseSO
+  CaseId: case_05_fall
+  CaseNumber: 5
+  CaseTitle: Construction Site Fall
+  DiagnosisSubtitle: Internal Abdominal Bleed + Neurogenic Bradycardia
+  ClinicalBriefing: 38M fell 20 feet onto scaffolding. No visible external bleeding, yet BP is plummeting with severe Sinus Bradycardia (HR 38). Scan abdomen!
+  IsProLocked: 1
+  IsSandboxMode: 0
+  InitialHeartRate: 38
+  InitialSystolicBP: 76
+  InitialDiastolicBP: 44
+  InitialBloodVolume: 3700
+  InitialSpO2: 92
+  InitialRespiratoryRate: 18
+  InitialCoreTemp: 36.5
+  InitialRhythm: 2
+  ExternalBleedRate: 0
+  InternalBleedRate: 24
+  PneumothoraxSeverity: 0
+  AirwayObstruction: 0
+  AnaphylaxisSeverity: 0
+  OpioidToxicity: 0
+  NeurogenicVagalTone: 0.92
+  ArrhythmiaInstability: 0
+  TargetStabilizeSeconds: 85
+  RequiredStableHoldSeconds: 5
+  RequireZeroExternalBleed: 0
+  RequireZeroInternalBleed: 1
+  RequirePneumothoraxCleared: 0
+  RequireUltrasoundDiagnosis: 1
+  MedicalLearningSummary: FAST Ultrasound scanning detects occult splenic hemorrhage rapidly. Clamping stops internal exsanguination, O-Negative Blood restores oxygen-carrying volume, and Atropine blocks unopposed vagal bradycardia.
+  KeyClinicalSteps:
+  - Scan abdomen with Ultrasound/X-Ray to locate Splenic Rupture
+  - Apply Surgical Clamp to stop internal bleed
+  - Give Atropine 0.5mg + Blood Transfusion

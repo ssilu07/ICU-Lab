@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ICU Lab — TraumaCraft 3D Medical Emergency Simulator</title>
+  <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@600;700;800&family=Nunito:wght@800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="./assets/index-B8uhYMjv.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-Dr6BHVOK.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-IlM8G4GN.css">
+</head>
+<body class="mobile-app-ui frame-mode">
+  <!-- Ambient Dark-Room Studio Glow Behind Phone Frame (Desktop) -->
+  <div class="desktop-stage-bg" aria-hidden="true">
+    <div class="stage-glow glow-cyan"></div>
+    <div class="stage-glow glow-emerald"></div>
+    <div class="stage-grid"></div>
+  </div>
+
+  <!-- Desktop View Mode Toggle (Phone Frame <-> Full Window) -->
+  <div class="desktop-frame-controls">
+    <div class="desktop-brand-badge">
+      <span class="pulse-dot"></span>
+      <span>ICU LAB • 9:16 MOBILE PREVIEW</span>
+    </div>
+    <button id="btnToggleFrameMode" class="frame-toggle-btn" title="Switch between 9:16 Phone Frame and Full Window">
+      <span class="ft-icon">⛶</span>
+      <span class="ft-label">Full Window</span>
+    </button>
+  </div>
+
+  <!-- Sleek Centered 9:16 Mobile Phone Frame -->
+  <main id="phoneStage" class="phone-stage">
+    <div id="phoneFrame" class="phone-frame">
+      <!-- Side Hardware Buttons (Cosmetic Titanium) -->
+      <span class="hw-btn hw-vol-up" aria-hidden="true"></span>
+      <span class="hw-btn hw-vol-down" aria-hidden="true"></span>
+      <span class="hw-btn hw-power" aria-hidden="true"></span>
+
+      <!-- Phone Screen Viewport (All 3D Canvas + HUD + Modals live strictly inside!) -->
+      <div id="phoneViewport" class="phone-viewport">
+        <!-- Dynamic Island / Notch (Visible in Phone Frame Mode) -->
+        <div class="dynamic-island" aria-hidden="true">
+          <span class="di-speaker"></span>
+          <span class="di-camera"></span>
+        </div>
+
+        <!-- Fullscreen Unobstructed 3D Trauma Bay Canvas -->
+        <div id="viewport3d"></div>
+
+        <!-- Dynamic Critical Vignette, Defib Flash, Floating Popups & ACLS Alert -->
+        <div id="criticalVignette"></div>
+        <div id="defibFlash"></div>
+        <div id="floatingTagsLayer"></div>
+        <div id="cprPopupsLayer"></div>
+        <div id="aclsAlertOverlay" class="acls-alert hidden">⚠ NON-SHOCKABLE RHYTHM! CPR + EPINEPHRINE</div>
+        <canvas id="confettiCanvas" class="confetti-canvas hidden"></canvas>
+
+        <!-- Interactive X-Ray / Ultrasound Lens Overlay -->
+        <div id="xrayScannerOverlay" class="hidden">
+          <div class="xray-bezel">
+            <div class="xray-header">
+              <span>FAST ULTRASOUND / X-RAY</span>
+              <span id="xrayCoords">THORAX</span>
+            </div>
+            <canvas id="xrayCanvas" width="240" height="150"></canvas>
+            <div class="xray-scanline"></div>
+            <div id="xrayFindingBadge" class="xray-badge">DRAG OVER CHEST &amp; ABDOMEN</div>
+          </div>
+        </div>
+
+        <!-- 1. TOP COMPACT VITALS STRIP (Safe-Area Inset, Translucent Dark Glass) -->
+        <header id="topVitalsStrip" class="top-vitals-strip">
+          <div class="tvs-row-top">
+            <div class="tvs-case-info">
+              <div id="activeCaseTitle" class="case-title">CASE 01: Highway Crash</div>
+              <div id="activeCaseSub" class="case-sub">Hemorrhagic Shock + Tension Pneumo</div>
+            </div>
+
+            <div class="tvs-right-pills">
+              <button id="btnOpenBriefing" class="coach-pill-btn" title="Level Mission & Guide">🎓 Guide</button>
+              <div id="caseTimer" class="timer-badge" title="Golden-Hour Countdown">01:05</div>
+              <button id="btnMobileMenu" class="btn-3d btn-3d-slate icon-pill-btn" aria-label="Open Menu">☰</button>
+            </div>
+          </div>
+
+          <!-- Live Mini HR / SpO2 / BP Readout + Brain/Stability Bar -->
+          <div id="vitalTickerBar" class="vital-ticker-row" title="Tap to open Live ECG Telemetry">
+            <div class="vt-chip hr"><span class="vt-lbl">HR</span><strong id="vtHR">78</strong></div>
+            <div class="vt-chip spo2"><span class="vt-lbl">SpO2</span><strong id="vtSpO2">98%</strong></div>
+            <div class="vt-chip bp"><span class="vt-lbl">BP</span><strong id="vtBP">120/80</strong></div>
+            <div class="vt-chip rr"><span class="vt-lbl">RR</span><strong id="vtRR">16</strong></div>
+            <button id="btnToggleECG" class="vt-ecg-pill" type="button">ECG</button>
+          </div>
+
+          <!-- Patient Brain O2 & Stability Progress Bar -->
+          <div class="tvs-progress-row">
+            <div class="brain-meter-wrap">
+              <span class="meter-lbl">BRAIN O2</span>
+              <div class="meter-track"><div id="brainBarFill" class="meter-fill brain-fill" style="width:100%"></div></div>
+              <strong id="vtBrain" class="meter-val">100%</strong>
+            </div>
+            <div id="airwayStatusBadge" class="airway-badge hidden">✓ AIRWAY</div>
+            <div id="stableProgressWrap" class="stable-wrap hidden">
+              <span class="stable-lbl">STABILIZING</span>
+              <div class="stable-bar"><div id="stableFill"></div></div>
+            </div>
+          </div>
+        </header>
+
+        <!-- LIVE FRESHER COACH BAR (Non-blocking, Step-by-Step Guidance) -->
+        <div id="coachBar" class="coach-bar hidden" role="status" aria-live="polite">
+          <div class="coach-top-row">
+            <span id="coachStepBadge" class="coach-step-badge">STEP 1/3</span>
+            <span id="coachActionText" class="coach-action-text">Tap Tools → Tourniquet</span>
+            <div class="coach-mini-actions">
+              <button id="btnCoachFocus" class="coach-mini-btn" title="Jump to the right tab">Show</button>
+              <button id="btnCoachManual" class="coach-mini-btn" title="Open Pocket Field Guide">?</button>
+            </div>
+          </div>
+          <div id="coachWhyText" class="coach-why-text">Why: Stops arterial leg bleeding before BP crashes.</div>
+        </div>
+
+        <!-- CLINICAL TOAST BANNER (Non-blocking pointer-events: none) -->
+        <div id="toastBanner" class="toast-banner hidden">
+          <span id="toastText">Trauma Bay Ready</span>
+        </div>
+
+        <!-- 2. SIDE CAMERA QUICK-PILLS (Sleek Vertical Floating Pills, Left Edge) -->
+        <nav class="cam-strip mobile-cam-pills" aria-label="Camera Presets">
+          <button class="cam-btn active" data-cam="0"><span class="cam-ico">🏥</span><span>Bay</span></button>
+          <button class="cam-btn" data-cam="1"><span class="cam-ico">😮</span><span>Head</span></button>
+          <button class="cam-btn" data-cam="2"><span class="cam-ico">🫁</span><span>Chest</span></button>
+          <button class="cam-btn" data-cam="3"><span class="cam-ico">📈</span><span>Monitor</span></button>
+        </nav>
+
+        <!-- 3. COLLAPSIBLE LIVE ECG WAVEFORM DRAWER -->
+        <aside id="ecgDrawer" class="ecg-drawer collapsed">
+          <div id="miniMonitorCard" class="mini-monitor">
+            <div class="mm-head">
+              <span>ICU TELEMETRY</span>
+              <span id="mmRhythm" class="mm-rhythm">NORMAL SINUS</span>
+              <button id="btnCloseECG" class="drawer-x" aria-label="Close ECG">✕</button>
+            </div>
+            <canvas id="hudMonitorCanvas" width="300" height="96"></canvas>
+            <div class="mm-grid">
+              <div class="mm-cell hr"><label>HR</label><strong id="hudHR">78</strong></div>
+              <div class="mm-cell bp"><label>NIBP</label><strong id="hudBP">120/80</strong></div>
+              <div class="mm-cell spo2"><label>SpO2</label><strong id="hudSpO2">98%</strong></div>
+              <div class="mm-cell rr"><label>RR</label><strong id="hudRR">16</strong></div>
+            </div>
+            <div class="mm-footer">
+              <span id="hudVol">BLOOD: 5000 mL</span>
+              <span id="hudBrain">BRAIN O2: 100%</span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 4. SLIDE-OVER APP MENU DRAWER -->
+        <div id="menuBackdrop" class="menu-backdrop hidden"></div>
+        <aside id="appMenuDrawer" class="app-menu-drawer collapsed">
+          <div class="drawer-head">
+            <div>
+              <div class="brand-pill">ICU LAB • TRAUMACRAFT</div>
+              <div class="pkg-tag">com.royals.iculab</div>
+            </div>
+            <button id="btnCloseMenu" class="drawer-x" aria-label="Close Menu">✕</button>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-lbl">LEARNING &amp; FRESHER GUIDE</div>
+            <button id="btnToggleGuidedMode" class="btn-3d btn-3d-cyan menu-item">🎓 Guided Mode: ON (Fresher)</button>
+            <button id="btnMenuBriefing" class="btn-3d btn-3d-slate menu-item">🎯 Level Mission Briefing</button>
+            <button id="btnMenuFieldGuide" class="btn-3d btn-3d-emerald menu-item">📖 Pocket Field Manual</button>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-lbl">CASE &amp; SESSION</div>
+            <button id="btnCases" class="btn-3d btn-3d-cyan menu-item">📋 Select Trauma Case (6)</button>
+            <button id="btnRestart" class="btn-3d btn-3d-crimson menu-item">↺ Restart Current Case</button>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-lbl">AUDIO &amp; ACCESSIBILITY</div>
+            <button id="btnAudioToggle" class="btn-3d btn-3d-emerald menu-item audio-on">🔊 Hospital Audio: ON</button>
+            <button id="btnReduceMotion" class="btn-3d btn-3d-slate menu-item">⚡ Camera Shake &amp; Flash: FULL</button>
+            <button id="btnOpenSettings" class="btn-3d btn-3d-cyan menu-item">⚙️ Settings (Audio, Haptics, Quality)</button>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-lbl">3D DIAGNOSTICS &amp; EXPORT</div>
+            <button id="btnXRay3D" class="btn-3d btn-3d-slate menu-item">🩻 Toggle 3D Internal X-Ray</button>
+            <button id="btnExportGLB" class="btn-3d btn-3d-slate menu-item">📦 Export Patient Rig (.GLB)</button>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-lbl">INFO &amp; LEGAL</div>
+            <button id="btnOpenInfoPrivacy" class="btn-3d btn-3d-slate menu-item">ℹ️ Info &amp; Privacy Policy</button>
+          </div>
+        </aside>
+
+        <!-- 5. THUMB-FRIENDLY PROCEDURE ACTION SHEET (Floats cleanly above Bottom Dock) -->
+        <section id="contextPanel" class="context-panel mobile-ctx-sheet hidden">
+          <button id="btnCloseCtx" class="ctx-close-x" aria-label="Close Tool">✕</button>
+
+          <!-- Tourniquet -->
+          <div id="ctxTourniquet" class="ctx-view hidden">
+            <div class="ctx-title">TOURNIQUET — FEMORAL HEMORRHAGE</div>
+            <div class="tourn-row">
+              <input id="tourniquetSlider" type="range" min="0" max="100" value="0" />
+              <span id="tourniquetPct">0%</span>
+            </div>
+            <div class="ctx-hint">Drag to 100% to lock windlass &amp; stop arterial bleed</div>
+          </div>
+
+          <!-- Airway -->
+          <div id="ctxAirway" class="ctx-view hidden">
+            <div class="ctx-title">AIRWAY &amp; OXYGEN VENTILATION</div>
+            <div class="ctx-btn-row">
+              <button id="btnSqueezeAmbu" class="btn-3d btn-3d-cyan act-btn">💨 SQUEEZE AMBU</button>
+              <button id="btnIntubate" class="btn-3d btn-3d-emerald act-btn">🩺 PLACE ET TUBE</button>
+            </div>
+          </div>
+
+          <!-- CPR Minigame (100-120 BPM Pulsing Ring + Combo Counter) -->
+          <div id="ctxCPR" class="ctx-view hidden">
+            <div class="cpr-layout">
+              <div class="cpr-ring-wrap">
+                <div id="cprGuideRing" class="cpr-guide-ring"></div>
+                <div id="cprTargetRing" class="cpr-target-ring">
+                  <span id="cprBpmVal">0</span>
+                  <small>BPM</small>
+                </div>
+              </div>
+              <div class="cpr-info">
+                <div class="cpr-top-meta">
+                  <div id="cprFeedback" class="cpr-feedback">TAP 100–120 BPM</div>
+                  <div id="cprComboBadge" class="cpr-combo-badge hidden">x0 COMBO</div>
+                </div>
+                <button id="btnCompress" class="btn-3d btn-3d-crimson act-btn large">❤ PUMP CHEST</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Defibrillator Overlay (CHARGE 200J -> CLEAR! -> Pulsing Crimson SHOCK) -->
+          <div id="ctxDefib" class="ctx-view hidden">
+            <div class="defib-top">
+              <span id="defibJoules" class="joules-readout">200 J</span>
+              <span id="defibStatus" class="defib-status">PLACE PADDLES ON CHEST</span>
+            </div>
+            <div id="defibClearBanner" class="defib-clear-banner hidden">⚡ CLEAR! STAND BACK — READY TO SHOCK ⚡</div>
+            <div class="defib-bar"><div id="defibChargeFill"></div></div>
+            <div class="ctx-btn-row compact-4">
+              <button id="btnDefibPaddles" class="btn-3d btn-3d-slate act-btn">1. PADS</button>
+              <button id="btnDefibDial" class="btn-3d btn-3d-amber act-btn">2. JOULES</button>
+              <button id="btnDefibCharge" class="btn-3d btn-3d-cyan act-btn">3. CHARGE</button>
+              <button id="btnDefibShock" class="btn-3d btn-3d-crimson act-btn shock" disabled>⚡ SHOCK</button>
+            </div>
+          </div>
+
+          <!-- Chest Needle -->
+          <div id="ctxNeedle" class="ctx-view hidden">
+            <div class="ctx-title">2ND ICS NEEDLE DECOMPRESSION</div>
+            <div class="ctx-btn-row">
+              <button id="btnInsertNeedle" class="btn-3d btn-3d-amber act-btn">💉 INSERT 14G CHEST NEEDLE</button>
+            </div>
+          </div>
+
+          <!-- Surgical Clamp -->
+          <div id="ctxClamp" class="ctx-view hidden">
+            <div class="ctx-title">INTERNAL SPLENIC HEMOSTASIS</div>
+            <div class="ctx-btn-row">
+              <button id="btnApplyClamp" class="btn-3d btn-3d-crimson act-btn">✂ APPLY SURGICAL CLAMP</button>
+            </div>
+          </div>
+
+          <!-- X-Ray Scanner Hint -->
+          <div id="ctxScanner" class="ctx-view hidden">
+            <div class="ctx-title">HANDHELD FAST X-RAY / ULTRASOUND</div>
+            <div class="ctx-hint">Drag across patient chest &amp; abdomen to reveal hidden trauma</div>
+          </div>
+        </section>
+
+        <!-- 6. BOTTOM THUMB-ZONE ACTION DOCK (Categorized Tabs: Tools / Meds / Scan / Lab) -->
+        <section id="bottomActionDock" class="bottom-action-dock">
+          <!-- Category Tabs -->
+          <div class="dock-tabs" role="tablist" aria-label="Action Categories">
+            <button class="dock-tab active" data-tab="tools" role="tab" aria-selected="true">🧰 Tools</button>
+            <button class="dock-tab" data-tab="meds" role="tab" aria-selected="false">💉 Meds</button>
+            <button class="dock-tab" data-tab="scan" role="tab" aria-selected="false">🩻 Scan</button>
+            <button class="dock-tab" data-tab="lab" role="tab" aria-selected="false">🧪 Lab</button>
+          </div>
+
+          <!-- Tab 1: Crash Cart & Airway Tools -->
+          <div id="dockPane-tools" class="dock-pane active" role="tabpanel">
+            <button class="tool-btn btn-3d-card" data-tool="Tourniquet"><span class="t-ico">🩹</span><span class="t-lbl">Tourniquet</span></button>
+            <button class="tool-btn btn-3d-card" data-tool="AmbuBag"><span class="t-ico">💨</span><span class="t-lbl">Ambu-Bag</span></button>
+            <button class="tool-btn btn-3d-card" data-tool="Intubate"><span class="t-ico">🩺</span><span class="t-lbl">Intubate</span></button>
+            <button class="tool-btn btn-3d-card" data-tool="CPR"><span class="t-ico">❤️</span><span class="t-lbl">CPR</span></button>
+            <button class="tool-btn btn-3d-card" data-tool="Defib"><span class="t-ico">⚡</span><span class="t-lbl">Defib</span></button>
+            <button class="tool-btn btn-3d-card" data-tool="Needle"><span class="t-ico">💉</span><span class="t-lbl">Needle</span></button>
+            <button class="tool-btn btn-3d-card" data-tool="Clamp"><span class="t-ico">✂️</span><span class="t-lbl">Clamp</span></button>
+          </div>
+
+          <!-- Tab 2: Color-Coded Pharmacology Syringe Cards with Dose Badges & Cooldown Rings -->
+          <div id="dockPane-meds" class="dock-pane" role="tabpanel">
+            <button class="drug-btn syringe-card epi" data-drug="Epinephrine" data-cd="4.0">
+              <span class="cd-ring-wrap"><svg viewBox="0 0 36 36"><circle class="cd-bg" cx="18" cy="18" r="15"/><circle class="cd-fg" cx="18" cy="18" r="15"/></svg><span class="s-ico">💉</span></span>
+              <span class="s-name">Epinephrine</span>
+              <span class="dose-badge">1mg IV</span>
+            </button>
+            <button class="drug-btn syringe-card amio" data-drug="Amiodarone" data-cd="5.0">
+              <span class="cd-ring-wrap"><svg viewBox="0 0 36 36"><circle class="cd-bg" cx="18" cy="18" r="15"/><circle class="cd-fg" cx="18" cy="18" r="15"/></svg><span class="s-ico">💊</span></span>
+              <span class="s-name">Amiodarone</span>
+              <span class="dose-badge">300mg</span>
+            </button>
+            <button class="drug-btn syringe-card atropine" data-drug="Atropine" data-cd="4.0">
+              <span class="cd-ring-wrap"><svg viewBox="0 0 36 36"><circle class="cd-bg" cx="18" cy="18" r="15"/><circle class="cd-fg" cx="18" cy="18" r="15"/></svg><span class="s-ico">🧪</span></span>
+              <span class="s-name">Atropine</span>
+              <span class="dose-badge">0.5mg</span>
+            </button>
+            <button class="drug-btn syringe-card fluid" data-drug="IVSaline" data-cd="2.5">
+              <span class="cd-ring-wrap"><svg viewBox="0 0 36 36"><circle class="cd-bg" cx="18" cy="18" r="15"/><circle class="cd-fg" cx="18" cy="18" r="15"/></svg><span class="s-ico">💧</span></span>
+              <span class="s-name">IV Saline</span>
+              <span class="dose-badge">+500mL</span>
+            </button>
+            <button class="drug-btn syringe-card blood" data-drug="BloodTransfusion" data-cd="3.5">
+              <span class="cd-ring-wrap"><svg viewBox="0 0 36 36"><circle class="cd-bg" cx="18" cy="18" r="15"/><circle class="cd-fg" cx="18" cy="18" r="15"/></svg><span class="s-ico">🩸</span></span>
+              <span class="s-name">Blood O-</span>
+              <span class="dose-badge">RBCs</span>
+            </button>
+            <button class="drug-btn syringe-card naloxone" data-drug="Naloxone" data-cd="4.0">
+              <span class="cd-ring-wrap"><svg viewBox="0 0 36 36"><circle class="cd-bg" cx="18" cy="18" r="15"/><circle class="cd-fg" cx="18" cy="18" r="15"/></svg><span class="s-ico">💉</span></span>
+              <span class="s-name">Naloxone</span>
+              <span class="dose-badge">Narcan</span>
+            </button>
+            <button class="drug-btn syringe-card anti" data-drug="Antihistamine" data-cd="4.0">
+              <span class="cd-ring-wrap"><svg viewBox="0 0 36 36"><circle class="cd-bg" cx="18" cy="18" r="15"/><circle class="cd-fg" cx="18" cy="18" r="15"/></svg><span class="s-ico">🛡️</span></span>
+              <span class="s-name">H1 Blocker</span>
+              <span class="dose-badge">50mg</span>
+            </button>
+          </div>
+
+          <!-- Tab 3: Diagnostics & Telemetry Scan -->
+          <div id="dockPane-scan" class="dock-pane" role="tabpanel">
+            <button class="tool-btn btn-3d-card" data-tool="Scanner"><span class="t-ico">🩻</span><span class="t-lbl">FAST Scan</span></button>
+            <button id="btnDockXRayCutaway" class="btn-3d-card scan-action-btn"><span class="t-ico">🦴</span><span class="t-lbl">3D X-Ray</span></button>
+            <button id="btnDockECGScope" class="btn-3d-card scan-action-btn"><span class="t-ico">📈</span><span class="t-lbl">ECG Scope</span></button>
+            <button id="btnDockCases" class="btn-3d-card scan-action-btn"><span class="t-ico">📋</span><span class="t-lbl">Cases (6)</span></button>
+          </div>
+
+          <!-- Tab 4: Physiology Lab & Sandbox Triggers -->
+          <div id="dockPane-lab" class="dock-pane" role="tabpanel">
+            <button class="sb-btn btn-3d-card lab-red" data-sb="bleed"><span class="t-ico">🩸</span><span class="t-lbl">+ Bleed</span></button>
+            <button class="sb-btn btn-3d-card lab-orange" data-sb="vfib"><span class="t-ico">⚡</span><span class="t-lbl">+ VFib</span></button>
+            <button class="sb-btn btn-3d-card lab-amber" data-sb="pneumo"><span class="t-ico">🫁</span><span class="t-lbl">+ Pneumo</span></button>
+            <button class="sb-btn btn-3d-card lab-purple" data-sb="airway"><span class="t-ico">😮</span><span class="t-lbl">+ Airway</span></button>
+            <button class="sb-btn btn-3d-card lab-emerald" data-sb="reset"><span class="t-ico">↺</span><span class="t-lbl">Reset</span></button>
+          </div>
+
+          <!-- Hidden legacy meter hook for app.js compatibility + active infusion strip -->
+          <div id="activeDrugsMeter" class="active-drugs-strip">No active infusions</div>
+          <div id="sandboxPanel" class="hidden"></div>
+
+          <!-- Phone Home Indicator Pill -->
+          <div class="home-indicator" aria-hidden="true"></div>
+        </section>
+
+        <!-- CASE SELECTOR MODAL -->
+        <div id="caseModal" class="modal-backdrop hidden">
+          <div class="modal-card">
+            <div class="modal-kicker">EMERGENCY DISPATCH</div>
+            <h2>SELECT TRAUMA CASE</h2>
+            <p class="modal-sub">Cases 01–03 Free • Cases 04–05 &amp; Sandbox Lab in Pro Surgeon Pass</p>
+            <div id="caseListContainer" class="case-list"></div>
+            <div class="modal-footer">
+              <button id="btnCloseCases" class="btn-3d btn-3d-slate modal-btn">CLOSE</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PRO SURGEON PASS MODAL -->
+        <div id="proModal" class="modal-backdrop hidden">
+          <div class="modal-card pro-card">
+            <div class="pro-badge">PRO SURGEON PASS</div>
+            <h2>Unlock Full ICU Lab</h2>
+            <p id="proModalDesc">Unlock Pro Cases 04–05 (Midnight Overdose &amp; Construction Fall) plus Full Physiology Sandbox Lab.</p>
+            <div class="pro-sku">SKU: <code>com.royals.iculab.pro_surgeon_pass</code></div>
+            <div class="modal-footer">
+              <button id="btnUnlockPro" class="btn-3d btn-3d-amber modal-btn">⭐ UNLOCK PRO (FREE PREVIEW)</button>
+              <button id="btnClosePro" class="btn-3d btn-3d-slate modal-btn">LATER</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- POST-CASE MEDICAL DEBRIEF CARD -->
+        <div id="debriefModal" class="modal-backdrop hidden">
+          <div class="modal-card debrief-card">
+            <div id="debriefGradeBadge" class="debrief-grade-badge grade-s">
+              <span id="debriefGradeLetter" class="grade-letter">S</span>
+              <span class="grade-caption">RANK</span>
+            </div>
+            <div id="debriefStatus" class="debrief-status">PATIENT STABILIZED</div>
+            <div id="debriefGrade" class="debrief-score-row">
+              <span class="score-lbl">SURVIVAL SCORE</span>
+              <strong id="debriefScoreNum" class="score-num">0%</strong>
+            </div>
+            <p id="debriefStats" class="debrief-stats"></p>
+            <div class="debrief-learn-box">
+              <strong>🩺 CLINICAL LEARNING TAKEAWAY</strong>
+              <p id="debriefLearning"></p>
+            </div>
+            <div class="modal-footer debrief-actions">
+              <button id="btnNextCase" class="btn-3d btn-3d-emerald modal-btn">NEXT CASE →</button>
+              <button id="btnRetryCase" class="btn-3d btn-3d-cyan modal-btn">↺ RETRY</button>
+              <button id="btnShareCard" class="btn-3d btn-3d-slate modal-btn">📸 SHARE</button>
+            </div>
+          </div>
+        </div>
+        <!-- LEVEL MISSION BRIEFING MODAL (Pre-Case Fresher Onboarding) -->
+        <div id="briefingModal" class="modal-backdrop hidden">
+          <div class="modal-card briefing-card">
+            <div class="briefing-top-row">
+              <span id="briefingCaseBadge" class="modal-kicker">CASE 01 • MISSION BRIEFING</span>
+              <span class="briefing-pause-tag">⏸ TIMER PAUSED</span>
+            </div>
+            <h2 id="briefingTitle">Highway Motorcycle Crash</h2>
+            <p id="briefingStory" class="briefing-story"></p>
+
+            <div class="briefing-plan-box">
+              <div class="briefing-plan-head">🎯 YOUR STEP-BY-STEP PLAN</div>
+              <ol id="briefingStepsList" class="briefing-steps-list"></ol>
+            </div>
+
+            <div class="briefing-mode-row">
+              <label class="guided-switch-label">
+                <input id="chkGuidedMode" type="checkbox" checked />
+                <span><strong>Guided Coach</strong> (Highlights exact buttons &amp; explains why)</span>
+              </label>
+            </div>
+
+            <div class="modal-footer briefing-actions">
+              <button id="btnStartMission" class="btn-3d btn-3d-emerald modal-btn">▶ START RESUSCITATION</button>
+              <button id="btnOpenFieldGuideFromBriefing" class="btn-3d btn-3d-slate modal-btn">📖 POCKET GUIDE</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- FRESHER'S POCKET FIELD MANUAL MODAL -->
+        <div id="fieldGuideModal" class="modal-backdrop hidden">
+          <div class="modal-card guide-card">
+            <div class="briefing-top-row">
+              <span class="modal-kicker">FRESHER'S POCKET MANUAL</span>
+              <span class="briefing-pause-tag">⏸ PAUSED</span>
+            </div>
+            <h2>ICU Tools &amp; Drugs Guide</h2>
+            <div class="guide-tabs" role="tablist">
+              <button class="guide-tab active" data-gtab="tools">🧰 Tools</button>
+              <button class="guide-tab" data-gtab="meds">💉 Meds</button>
+              <button class="guide-tab" data-gtab="abcde">📈 ABCDE &amp; ECG</button>
+            </div>
+            <div id="guideContentArea" class="guide-content-area"></div>
+            <div class="modal-footer">
+              <button id="btnCloseFieldGuide" class="btn-3d btn-3d-cyan modal-btn">BACK TO PATIENT</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SETTINGS MODAL (Audio Mute/Volume, Haptics/Vibration, Graphics Quality) -->
+        <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+          <div class="modal-card settings-card">
+            <div class="modal-kicker">PREFERENCES</div>
+            <h2 id="settingsTitle">Simulation Settings</h2>
+            <p class="modal-sub">Saved automatically to your device</p>
+
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <strong>Mute Hospital Audio</strong>
+                  <small>Silence ECG beeps, alarms &amp; procedure SFX</small>
+                </div>
+                <label class="switch-pill">
+                  <input id="chkAudioMute" type="checkbox" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+
+              <div class="setting-row setting-row-col">
+                <div class="setting-row-head">
+                  <div class="setting-info">
+                    <strong>Master Volume</strong>
+                    <small>Adjust synthesized audio output level</small>
+                  </div>
+                  <span id="valMasterVolume" class="setting-val-pill">85%</span>
+                </div>
+                <input id="rangeMasterVolume" class="setting-slider" type="range" min="0" max="100" value="85" aria-label="Master Volume" />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <strong>Haptics &amp; Vibration</strong>
+                  <small>Tactile feedback on mobile devices</small>
+                </div>
+                <label class="switch-pill">
+                  <input id="chkHaptics" type="checkbox" checked />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+
+              <div class="setting-row setting-row-col">
+                <div class="setting-info">
+                  <strong>Graphics Quality</strong>
+                  <small>High enables HDR Bloom &amp; dynamic shadows</small>
+                </div>
+                <div class="segmented-toggle" role="group" aria-label="Graphics Quality">
+                  <button id="btnQualityLow" type="button" class="seg-btn" data-quality="low">LOW</button>
+                  <button id="btnQualityHigh" type="button" class="seg-btn active" data-quality="high">HIGH</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="modal-footer">
+              <button id="btnCloseSettings" class="btn-3d btn-3d-cyan modal-btn">DONE</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- INFO & PRIVACY POLICY MODAL -->
+        <div id="infoPrivacyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="infoPrivacyTitle">
+          <div class="modal-card info-card">
+            <div class="modal-kicker">ABOUT &amp; LEGAL</div>
+            <h2 id="infoPrivacyTitle">Info &amp; Privacy Policy</h2>
+            <p class="modal-sub">ICU Lab — TraumaCraft 3D Medical Emergency Simulator (<code>com.royals.iculab</code>)</p>
+
+            <div class="disclaimer-callout">
+              <strong>⚠️ Medical &amp; Educational Disclaimer</strong>
+              <p>For educational and simulation purposes only — not a substitute for professional medical advice or training.</p>
+            </div>
+
+            <div class="privacy-box">
+              <strong>🔒 Privacy Policy</strong>
+              <p>ICU Lab runs locally on your device. Your disclaimer acceptance, case unlocks, and audio/haptics/graphics preferences are stored only in local device storage (<code>localStorage</code> / <code>PlayerPrefs</code>).</p>
+              <p>No personal information, analytics tracking, or real patient health data is collected, transmitted, or shared with third parties.</p>
+            </div>
+
+            <div class="modal-footer">
+              <button id="btnCloseInfoPrivacy" class="btn-3d btn-3d-cyan modal-btn">CLOSE</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- FIRST-LAUNCH MEDICAL & EDUCATIONAL DISCLAIMER MODAL -->
+        <div id="disclaimerModal" class="modal-backdrop disclaimer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="disclaimerTitle">
+          <div class="modal-card disclaimer-card">
+            <div class="modal-kicker">MEDICAL &amp; EDUCATIONAL DISCLAIMER</div>
+            <h2 id="disclaimerTitle">Before You Begin</h2>
+            <div class="disclaimer-callout">
+              <p>For educational and simulation purposes only — not a substitute for professional medical advice or training.</p>
+            </div>
+            <p class="modal-sub">Simulated vitals, medications, and emergency procedures are designed for interactive learning and do not represent clinical guidance for real patients.</p>
+            <div class="modal-footer disclaimer-actions">
+              <button id="btnAcceptDisclaimer" class="btn-3d btn-3d-emerald modal-btn">✓ I Understand</button>
+              <button id="btnDisclaimerPrivacy" class="btn-3d btn-3d-slate modal-btn">ℹ️ Info &amp; Privacy Policy</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- OFFLINE STATUS PILL (Shown when browser is offline; local Three.js bundle remains active) -->
+        <div id="offlineStatusPill" class="offline-status-pill hidden" role="status" aria-live="polite">
+          <span class="offline-dot" aria-hidden="true"></span>
+          <span>OFFLINE MODE • LOCAL 3D ACTIVE</span>
+        </div>
+
+        <!-- WEBGL / OFFLINE RUNTIME ERROR FALLBACK SCREEN -->
+        <div id="runtimeFallbackOverlay" class="runtime-fallback-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="fallbackTitle" aria-describedby="fallbackMessage">
+          <div class="runtime-fallback-card">
+            <div class="fallback-icon-wrap" aria-hidden="true">
+              <span id="fallbackIcon">⚠️</span>
+            </div>
+            <div class="fallback-kicker" id="fallbackKicker">GRAPHICS / RUNTIME NOTICE</div>
+            <h2 id="fallbackTitle" class="fallback-title">3D WebGL Renderer Unavailable</h2>
+            <p id="fallbackMessage" class="fallback-message">
+              Hardware-accelerated WebGL could not be initialized on this device or browser.
+            </p>
+            <div id="fallbackDetail" class="fallback-detail hidden"></div>
+            <ul class="fallback-tips">
+              <li>Enable hardware acceleration in your browser settings.</li>
+              <li>Close other GPU-heavy tabs or update graphics drivers.</li>
+              <li>If offline, ensure cached assets loaded completely and retry.</li>
+            </ul>
+            <div class="fallback-actions">
+              <button id="btnFallbackRetry" class="btn-3d btn-3d-cyan modal-btn" type="button">RETRY 3D ENGINE</button>
+              <button id="btnFallbackReload" class="btn-3d btn-3d-slate modal-btn" type="button">RELOAD PAGE</button>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /phoneViewport -->
+    </div><!-- /phoneFrame -->
+  </main>
+
+</body>
+</html>

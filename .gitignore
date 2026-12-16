@@ -1,0 +1,43 @@
+# Unity generated folders
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+.utmp/
+
+# Unity / IDE generated files
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.vs/
+.idea/
+
+# Android / Gradle
+.gradle/
+local.properties
+AndroidWebApp/build/
+AndroidWebApp/app/build/
+
+# WebPreview (Node / Vite)
+node_modules/
+WebPreview/dist/
+
+# Keystores & secrets
+*.jks
+*.keystore
+.env
+.env.*

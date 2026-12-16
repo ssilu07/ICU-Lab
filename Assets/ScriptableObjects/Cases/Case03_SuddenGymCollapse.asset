@@ -1,0 +1,48 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 108e7caf2f9cdaa49b4521c00a0ece96, type: 3}
+  m_Name: Case03_SuddenGymCollapse
+  m_EditorClassIdentifier: TraumaCraft.Scripts::TraumaCraft.Simulation.TraumaCaseSO
+  CaseId: case_03_vfib
+  CaseNumber: 3
+  CaseTitle: Sudden Gym Collapse
+  DiagnosisSubtitle: Ventricular Fibrillation Cardiac Arrest
+  ClinicalBriefing: 44M collapsed mid-sprint. Unresponsive, pulseless, chaotic VFib rhythm on monitor. Immediate ACLS resuscitation required!
+  IsProLocked: 0
+  IsSandboxMode: 0
+  InitialHeartRate: 0
+  InitialSystolicBP: 0
+  InitialDiastolicBP: 0
+  InitialBloodVolume: 5000
+  InitialSpO2: 86
+  InitialRespiratoryRate: 0
+  InitialCoreTemp: 37.2
+  InitialRhythm: 4
+  ExternalBleedRate: 0
+  InternalBleedRate: 0
+  PneumothoraxSeverity: 0
+  AirwayObstruction: 0
+  AnaphylaxisSeverity: 0
+  OpioidToxicity: 0
+  NeurogenicVagalTone: 0
+  ArrhythmiaInstability: 0.72
+  TargetStabilizeSeconds: 75
+  RequiredStableHoldSeconds: 5
+  RequireZeroExternalBleed: 0
+  RequireZeroInternalBleed: 0
+  RequirePneumothoraxCleared: 0
+  RequireUltrasoundDiagnosis: 0
+  MedicalLearningSummary: 'Why Defibrillation + Amiodarone worked: High-quality CPR maintains cerebral perfusion until a 200J biphasic shock depolarizes chaotic ventricular myocardium. Amiodarone stabilizes cardiac sodium/potassium channels to prevent VFib recurrence.'
+  KeyClinicalSteps:
+  - "Start high-quality CPR (100\u2013120 BPM)"
+  - Charge Defibrillator to 200J & SHOCK
+  - Give Amiodarone 300mg to prevent VFib relapse
