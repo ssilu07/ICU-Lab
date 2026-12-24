@@ -8,11 +8,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@600;700;800&family=Nunito:wght@800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-B8uhYMjv.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three-Dr6BHVOK.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-IlM8G4GN.css">
+  <script type="module" crossorigin src="./assets/index-BVsILo8M.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-Das4ohkO.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-BoQ-_R5A.css">
 </head>
-<body class="mobile-app-ui frame-mode">
+<body class="mobile-app-ui frame-mode resus-mode-active">
   <!-- Ambient Dark-Room Studio Glow Behind Phone Frame (Desktop) -->
   <div class="desktop-stage-bg" aria-hidden="true">
     <div class="stage-glow glow-cyan"></div>
@@ -59,11 +59,11 @@
         <div id="aclsAlertOverlay" class="acls-alert hidden">⚠ NON-SHOCKABLE RHYTHM! CPR + EPINEPHRINE</div>
         <canvas id="confettiCanvas" class="confetti-canvas hidden"></canvas>
 
-        <!-- Interactive X-Ray / Ultrasound Lens Overlay -->
+        <!-- Interactive X-Ray / Ultrasound Lens Overlay (Handheld 3D Stencil Probe) -->
         <div id="xrayScannerOverlay" class="hidden">
           <div class="xray-bezel">
             <div class="xray-header">
-              <span>FAST ULTRASOUND / X-RAY</span>
+              <span id="xrayLensTitle">FAST ULTRASOUND</span>
               <span id="xrayCoords">THORAX</span>
             </div>
             <canvas id="xrayCanvas" width="240" height="150"></canvas>
@@ -71,6 +71,415 @@
             <div id="xrayFindingBadge" class="xray-badge">DRAG OVER CHEST &amp; ABDOMEN</div>
           </div>
         </div>
+
+        <!-- SCAN MODE: 3D-Anchored Organ Callout Pointer Lines & Pills -->
+        <div id="scanCalloutsLayer" class="scan-callouts-layer" aria-hidden="true">
+          <svg id="scanLeaderSvg" class="scan-leader-svg" xmlns="http://www.w3.org/2000/svg">
+            <polyline id="leaderLineLung" class="leader-line" points="0,0 0,0 0,0" />
+            <circle id="leaderDotLung" class="leader-dot" cx="0" cy="0" r="4.5" />
+            <circle id="leaderRingLung" class="leader-ring" cx="0" cy="0" r="8.5" />
+
+            <polyline id="leaderLineSpleen" class="leader-line" points="0,0 0,0 0,0" />
+            <circle id="leaderDotSpleen" class="leader-dot" cx="0" cy="0" r="4.5" />
+            <circle id="leaderRingSpleen" class="leader-ring" cx="0" cy="0" r="8.5" />
+          </svg>
+          <div id="calloutLung" class="organ-callout-pill">
+            <strong id="calloutLungTitle">Lung</strong>
+            <span id="calloutLungSub">(Collapsed)</span>
+          </div>
+          <div id="calloutSpleen" class="organ-callout-pill">
+            <strong id="calloutSpleenTitle">Spleen</strong>
+            <span id="calloutSpleenSub">(Bleed)</span>
+          </div>
+        </div>
+
+        <!-- RESUSCITATION MODE: A. Compact Translucent Glass Top Bar -->
+        <header id="resusTopBar" class="resus-top-bar" aria-label="ER Surgeon Resuscitation Top Bar">
+          <div class="stb-left">
+            <button id="btnResusMenu" class="resus-circle-btn" type="button" aria-label="Open Menu">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+                <line x1="4" y1="7" x2="20" y2="7" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="17" x2="20" y2="17" />
+              </svg>
+            </button>
+            <div class="resus-brand-pill">
+              <span class="brand-cross resus-cross" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                  <path d="M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5V3z" />
+                </svg>
+              </span>
+              <span class="brand-text">
+                <strong>ER Surgeon</strong>
+                <small>Resuscitation Mode</small>
+              </span>
+            </div>
+          </div>
+
+          <div class="stb-right">
+            <button id="btnResusCamera" class="resus-circle-btn" type="button" aria-label="Switch Camera Angle" title="Camera Angle">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+            <button id="btnResusSettings" class="resus-circle-btn" type="button" aria-label="Open Settings" title="Settings">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z" />
+              </svg>
+            </button>
+            <button id="btnResusPause" class="resus-circle-btn" type="button" aria-label="Pause Simulation" aria-pressed="false" title="Pause / Resume">
+              <svg id="icoResusPause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+              </svg>
+              <svg id="icoResusPlay" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <polygon points="6,4 20,12 6,20" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- RESUSCITATION MODE: C. Floating Defibrillator Control Panel -->
+        <section id="resusDefibPanel" class="resus-defib-panel" aria-label="Defibrillator Control Panel">
+          <!-- Left: Defibrillator Unit Icon -->
+          <button id="btnResusDefibIcon" class="rdp-unit-btn" type="button" aria-label="Charge Defibrillator" title="Tap or Hold to Charge">
+            <svg viewBox="0 0 48 48" width="40" height="40" fill="none" aria-hidden="true">
+              <rect x="4" y="8" width="40" height="32" rx="7" fill="rgba(4,16,28,0.92)" stroke="#00e5ff" stroke-width="2" />
+              <rect x="9" y="13" width="22" height="15" rx="3" fill="rgba(0,229,255,0.14)" stroke="rgba(0,229,255,0.55)" stroke-width="1.2" />
+              <path d="M21 15l-4.5 6.5h4l-1.5 5 5.5-7h-4l1-4.5z" fill="#ffd028" />
+              <circle cx="37" cy="17" r="2.2" fill="#2eff6b" />
+              <circle cx="37" cy="24" r="2.2" fill="#ff2e44" />
+              <line x1="9" y1="33" x2="22" y2="33" stroke="#00e5ff" stroke-width="2.2" stroke-linecap="round" />
+              <line x1="27" y1="33" x2="39" y2="33" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" opacity="0.6" />
+            </svg>
+          </button>
+
+          <!-- Center: Title + 12-Segment Charge Bar + Joule Selector & Status -->
+          <div class="rdp-center" id="resusChargeArea" role="button" tabindex="0" aria-label="Charge Defibrillator Bar">
+            <div class="rdp-head-row">
+              <span class="rdp-title">Defibrillator</span>
+              <span id="resusChargePctBadge" class="rdp-pct">0%</span>
+            </div>
+            <div id="resusChargeSegments" class="rdp-segments" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Defibrillator charge level">
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+              <span class="rdp-seg"></span>
+            </div>
+            <div class="rdp-status-row">
+              <button id="btnResusJouleDial" class="rdp-joule-btn" type="button" aria-label="Select Defibrillator Energy in Joules" title="Tap to select 100J / 150J / 200J / 300J">200 J</button>
+              <span id="resusDefibStatus" class="rdp-status">— TAP TO CHARGE</span>
+            </div>
+          </div>
+
+          <!-- Right: Large Glossy Red SHOCK Button -->
+          <button id="btnResusShock" class="rdp-shock-btn" type="button" aria-label="Deliver Defibrillator Shock">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+              <path d="M13 2L4.5 13h6l-1.5 9L19.5 10h-6L13 2z" />
+            </svg>
+            <span>SHOCK</span>
+          </button>
+        </section>
+
+        <!-- RESUSCITATION MODE: Floating Joule Picker Popover (100/150/200/300 J) -->
+        <div id="resusJoulePopover" class="resus-joule-popover hidden" role="group" aria-label="Select Energy Joules">
+          <button class="rjp-opt" data-joules="100" type="button">100 J</button>
+          <button class="rjp-opt" data-joules="150" type="button">150 J</button>
+          <button class="rjp-opt active" data-joules="200" type="button">200 J</button>
+          <button class="rjp-opt" data-joules="300" type="button">300 J</button>
+        </div>
+
+        <!-- RESUSCITATION MODE: Floating CPR Metronome Strip (Shown when CPR tab is active) -->
+        <section id="resusCprPanel" class="resus-cpr-panel hidden" aria-label="CPR Chest Compression Metronome">
+          <div class="rcp-ring-col">
+            <div id="resusCprGuideRing" class="rcp-guide-ring"></div>
+            <div id="resusCprTargetRing" class="rcp-target-ring">
+              <strong id="resusCprBpmVal">0</strong>
+              <small>BPM</small>
+            </div>
+          </div>
+          <div class="rcp-meta">
+            <div class="rcp-top">
+              <span id="resusCprFeedback" class="rcp-feedback">TAP 100–120 BPM</span>
+              <span id="resusCprCombo" class="rcp-combo hidden">x2</span>
+            </div>
+            <div class="rcp-sub">
+              <span>Brain O₂: <strong id="resusCprBrainO2">100%</strong></span>
+              <span class="rcp-sep">•</span>
+              <span>Target: 100–120/min</span>
+            </div>
+          </div>
+          <button id="btnResusCompress" class="rcp-push-btn" type="button" aria-label="Perform Chest Compression">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            </svg>
+            <span>PUSH</span>
+          </button>
+        </section>
+
+        <!-- RESUSCITATION MODE: D. Live Rhythm Strip Panel -->
+        <section id="resusRhythmStrip" class="resus-rhythm-strip" aria-label="Live Cardiac Rhythm Strip">
+          <div class="rrs-left">
+            <span class="rrs-kicker">Rhythm</span>
+            <strong id="resusRhythmCode" class="rrs-code is-danger">VF</strong>
+            <span id="resusRhythmName" class="rrs-name">(Ventricular Fibrillation)</span>
+          </div>
+          <div class="rrs-right">
+            <canvas id="rhythmStripCanvas" width="480" height="112" aria-label="Real-time ECG rhythm oscilloscope trace"></canvas>
+          </div>
+        </section>
+
+        <!-- RESUSCITATION MODE: Interactive ACLS Algorithm Protocol Drawer -->
+        <aside id="resusAclsDrawer" class="resus-acls-drawer hidden" role="dialog" aria-label="ACLS Algorithm Protocol">
+          <div class="rad-head">
+            <div class="rad-title-wrap">
+              <span class="rad-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="4" width="14" height="17" rx="2" />
+                  <path d="M9 2h6v4H9z" />
+                  <path d="M9 11h6M9 15h4" />
+                </svg>
+              </span>
+              <div>
+                <strong>ACLS Cardiac Arrest Protocol</strong>
+                <small id="radBranchBadge" class="rad-branch shockable">SHOCKABLE PATHWAY • VF / pVT</small>
+              </div>
+            </div>
+            <button id="btnCloseAclsDrawer" class="rad-close" type="button" aria-label="Close ACLS Algorithm">✕</button>
+          </div>
+
+          <div id="radStepsList" class="rad-steps"></div>
+
+          <div class="rad-footer">
+            <span id="radNextHint" class="rad-next-hint">Next: Charge &amp; Deliver 200 J Shock</span>
+            <button id="btnRadDoAction" class="rad-action-btn" type="button">GO →</button>
+          </div>
+        </aside>
+
+        <!-- RESUSCITATION MODE: E. 5-Tab ACLS Bottom Navigation Dock -->
+        <nav id="resusBottomDock" class="resus-bottom-dock" aria-label="ACLS Resuscitation Controls">
+          <button class="resus-dock-tab active" data-rtab="defib" type="button" aria-pressed="true">
+            <span class="rdt-icon-wrap">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+                <path d="M13 2L4.5 13h6l-1.5 9L19.5 10h-6L13 2z" />
+              </svg>
+            </span>
+            <span class="rdt-lbl">Defibrillate</span>
+          </button>
+
+          <button class="resus-dock-tab" data-rtab="cpr" type="button" aria-pressed="false">
+            <span class="rdt-icon-wrap">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="9" cy="5.5" r="2.2" />
+                <path d="M5 17.5l3-6 4 2 2 4" />
+                <path d="M12 13.5l5 3" />
+                <line x1="3" y1="20" x2="21" y2="20" />
+                <path d="M16.5 10.5l-1.5-2a1.6 1.6 0 0 1 2.5-2l.5.6.5-.6a1.6 1.6 0 0 1 2.5 2l-1.5 2-1.5 1.5z" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="rdt-lbl">CPR</span>
+          </button>
+
+          <button class="resus-dock-tab resus-drug-tab" data-rtab="epi" data-drug="Epinephrine" data-cd="4.0" type="button" aria-label="Administer Epinephrine 1 mg IV">
+            <span class="rdt-icon-wrap">
+              <svg class="rdt-cd-svg" viewBox="0 0 36 36" aria-hidden="true">
+                <circle class="rdt-cd-bg" cx="18" cy="18" r="15.5" />
+                <circle class="rdt-cd-fg" cx="18" cy="18" r="15.5" />
+              </svg>
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 2l4 4" />
+                <path d="M17 7l3-3" />
+                <path d="M19 9L8.7 19.3a1 1 0 0 1-1.4 0L4.7 16.7a1 1 0 0 1 0-1.4L15 5" />
+                <path d="M9 11l4 4" />
+                <path d="M5 19l-3 3" />
+                <path d="M14 4l6 6" />
+              </svg>
+              <span id="epiDoseBadge" class="rdt-dose-badge hidden">0</span>
+            </span>
+            <span class="rdt-lbl">Epinephrine</span>
+          </button>
+
+          <button class="resus-dock-tab resus-drug-tab" data-rtab="amio" data-drug="Amiodarone" data-cd="5.0" type="button" aria-label="Administer Amiodarone IV">
+            <span class="rdt-icon-wrap">
+              <svg class="rdt-cd-svg" viewBox="0 0 36 36" aria-hidden="true">
+                <circle class="rdt-cd-bg" cx="18" cy="18" r="15.5" />
+                <circle class="rdt-cd-fg" cx="18" cy="18" r="15.5" />
+              </svg>
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="7" y="5" width="10" height="12" rx="3" />
+                <path d="M10 2h4v3h-4z" />
+                <path d="M12 17v4" />
+                <path d="M9 11h6" />
+                <path d="M12 8.5v5" />
+              </svg>
+              <span id="amioDoseBadge" class="rdt-dose-badge hidden">0</span>
+            </span>
+            <span class="rdt-lbl">Amiodarone</span>
+          </button>
+
+          <button class="resus-dock-tab" data-rtab="acls" type="button" aria-pressed="false">
+            <span class="rdt-icon-wrap">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="5" y="4" width="14" height="17" rx="2.5" />
+                <path d="M9 2.5h6v3H9z" />
+                <path d="M8.5 11l1.5 1.5 2.5-2.5" />
+                <line x1="13.5" y1="11.2" x2="16.5" y2="11.2" />
+                <path d="M8.5 16l1.5 1.5 2.5-2.5" />
+                <line x1="13.5" y1="16.2" x2="16.5" y2="16.2" />
+              </svg>
+            </span>
+            <span class="rdt-lbl">ACLS Algorithm</span>
+          </button>
+
+          <div class="home-indicator resus-home-ind" aria-hidden="true"></div>
+        </nav>
+
+        <!-- SCAN MODE: Compact Translucent Glass Top Bar -->
+        <header id="scanTopBar" class="scan-top-bar" aria-label="Medical Simulator Top Bar">
+          <div class="stb-left">
+            <button id="btnScanMenu" class="scan-circle-btn" type="button" aria-label="Open Menu">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                <line x1="4" y1="7" x2="20" y2="7" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="17" x2="20" y2="17" />
+              </svg>
+            </button>
+            <div class="scan-brand-pill">
+              <span class="brand-cross" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                  <path d="M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5V3z" />
+                </svg>
+              </span>
+              <span class="brand-text">
+                <strong>Medical Sim</strong>
+                <small>Trauma Bay</small>
+              </span>
+            </div>
+          </div>
+
+          <div class="stb-right">
+            <button id="btnScanCamera" class="scan-circle-btn" type="button" aria-label="Cycle Camera Angle" title="Cycle Camera">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+            <button id="btnScanSettings" class="scan-circle-btn" type="button" aria-label="Open Settings" title="Settings">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z" />
+              </svg>
+            </button>
+            <button id="btnScanPause" class="scan-circle-btn" type="button" aria-label="Pause Simulation" aria-pressed="false" title="Pause / Resume">
+              <svg id="icoScanPause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+              </svg>
+              <svg id="icoScanPlay" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <polygon points="6,4 20,12 6,20" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- SCAN MODE: Floating Top-Right Diagnostic Card -->
+        <aside id="scanDiagCard" class="scan-diag-card" aria-live="polite">
+          <div class="sdc-header">
+            <span class="sdc-cube-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" />
+                <polyline points="3 7 12 12 21 7" />
+                <line x1="12" y1="22" x2="12" y2="12" />
+              </svg>
+            </span>
+            <span id="scanDiagTitle">3D Scan (X-Ray)</span>
+          </div>
+
+          <div class="sdc-divider"></div>
+
+          <div class="sdc-row">
+            <span class="sdc-icon lung-ico" id="scanLungIcon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 4v6" />
+                <path d="M12 9c-1.5 0-3-1.2-4.8-.8C4.8 8.7 3.5 11.4 3.5 15c0 2.8 1.2 4.8 3.2 4.8 1.8 0 3.3-1 3.8-2.8V10" />
+                <path d="M12 9c1.5 0 3-1.2 4.8-.8 2.4.5 3.7 3.2 3.7 6.8 0 2.8-1.2 4.8-3.2 4.8-1.8 0-3.3-1-3.8-2.8V10" />
+              </svg>
+            </span>
+            <div class="sdc-info">
+              <div class="sdc-label">Left Lung</div>
+              <div class="sdc-status-line">
+                <strong id="scanLungStatus" class="status-critical">Collapsed</strong>
+                <span id="scanLungSub" class="sdc-sub">(~40%)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sdc-row">
+            <span class="sdc-icon drop-ico" id="scanBleedIcon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
+                <path d="M12 2.4C12 2.4 5.5 10.2 5.5 14.9A6.5 6.5 0 0 0 18.5 14.9C18.5 10.2 12 2.4 12 2.4z" />
+              </svg>
+            </span>
+            <div class="sdc-info">
+              <div class="sdc-label">Internal Bleed (Spleen)</div>
+              <div class="sdc-status-line">
+                <strong id="scanBleedStatus" class="status-ok">Clear</strong>
+                <span id="scanBleedSub" class="sdc-sub"></span>
+              </div>
+            </div>
+          </div>
+
+          <div id="scanExtraRow" class="sdc-extra hidden">
+            <span id="scanExtraLabel" class="sdc-extra-lbl">SLICE LEVEL</span>
+            <strong id="scanExtraVal" class="sdc-extra-val">T5 Thorax</strong>
+          </div>
+        </aside>
+
+        <!-- SCAN MODE: Live Modality Preview Drawer (CT Slice / FAST / eFAST) -->
+        <section id="scanModalityPreview" class="scan-modality-preview hidden" aria-label="Active Scan Preview">
+          <div class="smp-head">
+            <span id="smpTitle">AXIAL CT SLICE</span>
+            <span id="smpBadge" class="smp-badge">THORAX</span>
+            <button id="btnCloseModalityPreview" class="smp-close" type="button" aria-label="Close Preview">✕</button>
+          </div>
+          <canvas id="smpCanvas" width="220" height="132"></canvas>
+          <div id="smpCtSliderWrap" class="smp-slider-wrap hidden">
+            <span>HEAD</span>
+            <input id="ctSliceSlider" type="range" min="0" max="100" value="35" aria-label="CT Axial Slice Level" />
+            <span>ABDOMEN</span>
+          </div>
+          <div id="smpCaption" class="smp-caption">Drag slider to sweep axial plane across thorax &amp; spleen</div>
+        </section>
+
+        <!-- SCAN MODE: Horizontal 4-Card Scan Mode Thumbnail Strip -->
+        <section id="scanThumbStrip" class="scan-thumb-strip" role="tablist" aria-label="Scan Modes">
+          <button class="scan-thumb-card active" data-scan="chest_xray" role="tab" aria-selected="true" type="button">
+            <canvas id="thumbChestXRay" width="96" height="86"></canvas>
+            <span class="stc-label">Chest X-Ray</span>
+          </button>
+          <button class="scan-thumb-card" data-scan="ct_scan" role="tab" aria-selected="false" type="button">
+            <canvas id="thumbCTScan" width="96" height="86"></canvas>
+            <span class="stc-label">CT Scan</span>
+          </button>
+          <button class="scan-thumb-card" data-scan="fast" role="tab" aria-selected="false" type="button">
+            <canvas id="thumbFAST" width="96" height="86"></canvas>
+            <span class="stc-label">FAST (Ultrasound)</span>
+          </button>
+          <button class="scan-thumb-card" data-scan="efast" role="tab" aria-selected="false" type="button">
+            <canvas id="thumbEFAST" width="96" height="86"></canvas>
+            <span class="stc-label">eFAST (Trauma)</span>
+          </button>
+        </section>
 
         <!-- 1. TOP COMPACT VITALS STRIP (Safe-Area Inset, Translucent Dark Glass) -->
         <header id="topVitalsStrip" class="top-vitals-strip">
@@ -168,6 +577,13 @@
               <div class="pkg-tag">com.royals.iculab</div>
             </div>
             <button id="btnCloseMenu" class="drawer-x" aria-label="Close Menu">✕</button>
+          </div>
+
+          <div class="menu-section">
+            <div class="menu-lbl">WORKSPACE MODE</div>
+            <button id="btnMenuModeResus" class="btn-3d btn-3d-crimson menu-item">⚡ Resuscitation / Defib View</button>
+            <button id="btnMenuModeScan" class="btn-3d btn-3d-cyan menu-item">🩻 3D Scan / X-Ray View</button>
+            <button id="btnMenuModeTools" class="btn-3d btn-3d-slate menu-item">🧰 Full Tools &amp; Meds View</button>
           </div>
 
           <div class="menu-section">
@@ -286,16 +702,46 @@
 
         <!-- 6. BOTTOM THUMB-ZONE ACTION DOCK (Categorized Tabs: Tools / Meds / Scan / Lab) -->
         <section id="bottomActionDock" class="bottom-action-dock">
-          <!-- Category Tabs -->
+          <!-- Category Tabs (Also serves as 4-equal-tab Bottom Navigation Dock in Scan mode) -->
           <div class="dock-tabs" role="tablist" aria-label="Action Categories">
-            <button class="dock-tab active" data-tab="tools" role="tab" aria-selected="true">🧰 Tools</button>
-            <button class="dock-tab" data-tab="meds" role="tab" aria-selected="false">💉 Meds</button>
-            <button class="dock-tab" data-tab="scan" role="tab" aria-selected="false">🩻 Scan</button>
-            <button class="dock-tab" data-tab="lab" role="tab" aria-selected="false">🧪 Lab</button>
+            <button class="dock-tab" data-tab="tools" role="tab" aria-selected="false">
+              <svg class="dock-svg-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 3v6a4 4 0 0 0 8 0V3" />
+                <path d="M4 3h4M12 3h4" />
+                <path d="M10 13v2a5 5 0 0 0 10 0v-2" />
+                <circle cx="20" cy="11" r="2" />
+              </svg>
+              <span class="dock-tab-lbl">Tools</span>
+            </button>
+            <button class="dock-tab" data-tab="meds" role="tab" aria-selected="false">
+              <svg class="dock-svg-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="7" y="7" width="10" height="14" rx="2" />
+                <path d="M8 3h8v4H8z" />
+                <path d="M12 11v6M9 14h6" />
+              </svg>
+              <span class="dock-tab-lbl">Meds</span>
+            </button>
+            <button class="dock-tab active" data-tab="scan" role="tab" aria-selected="true">
+              <svg class="dock-svg-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="4" />
+                <line x1="12" y1="6.5" x2="12" y2="17.5" />
+                <path d="M7.5 9.5c2 0 3.5.8 4.5 1.8 1-1 2.5-1.8 4.5-1.8" />
+                <path d="M7 13c2.2 0 3.8.8 5 1.8 1.2-1 2.8-1.8 5-1.8" />
+                <path d="M8.5 16.2c1.4-.3 2.5-.1 3.5.6 1-.7 2.1-.9 3.5-.6" />
+              </svg>
+              <span class="dock-tab-lbl">Scan</span>
+            </button>
+            <button class="dock-tab" data-tab="lab" role="tab" aria-selected="false">
+              <svg class="dock-svg-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 3h6M10 3v6.5L4.8 18.2A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-2.8L14 9.5V3" />
+                <path d="M7.5 15h9" />
+              </svg>
+              <span class="dock-tab-lbl">Lab</span>
+            </button>
           </div>
 
           <!-- Tab 1: Crash Cart & Airway Tools -->
-          <div id="dockPane-tools" class="dock-pane active" role="tabpanel">
+          <div id="dockPane-tools" class="dock-pane" role="tabpanel">
             <button class="tool-btn btn-3d-card" data-tool="Tourniquet"><span class="t-ico">🩹</span><span class="t-lbl">Tourniquet</span></button>
             <button class="tool-btn btn-3d-card" data-tool="AmbuBag"><span class="t-ico">💨</span><span class="t-lbl">Ambu-Bag</span></button>
             <button class="tool-btn btn-3d-card" data-tool="Intubate"><span class="t-ico">🩺</span><span class="t-lbl">Intubate</span></button>
@@ -345,7 +791,7 @@
           </div>
 
           <!-- Tab 3: Diagnostics & Telemetry Scan -->
-          <div id="dockPane-scan" class="dock-pane" role="tabpanel">
+          <div id="dockPane-scan" class="dock-pane active" role="tabpanel">
             <button class="tool-btn btn-3d-card" data-tool="Scanner"><span class="t-ico">🩻</span><span class="t-lbl">FAST Scan</span></button>
             <button id="btnDockXRayCutaway" class="btn-3d-card scan-action-btn"><span class="t-ico">🦴</span><span class="t-lbl">3D X-Ray</span></button>
             <button id="btnDockECGScope" class="btn-3d-card scan-action-btn"><span class="t-ico">📈</span><span class="t-lbl">ECG Scope</span></button>

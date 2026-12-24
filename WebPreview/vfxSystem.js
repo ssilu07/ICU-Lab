@@ -388,18 +388,15 @@ export class MedicalVFXManager {
       setTimeout(() => { flash.style.opacity = '0'; }, 120);
     }
 
-    // Burst 35 cyan-white sparks across chest
-    const mid = new THREE.Vector3();
-    if (this.env.leftPaddle && this.env.rightPaddle) {
-      mid.addVectors(this.env.leftPaddle.position, this.env.rightPaddle.position).multiplyScalar(0.5);
-    }
-    this._emitSparks(35, mid, 1.85);
-
-    // Conductive gel smoke wisps rising 0.25m above both paddle sites over 1.2s
+    // Burst 35 cyan-white sparks across chest between Apex & Sternum pads
     const lp = new THREE.Vector3();
     const rp = new THREE.Vector3();
     this.rig.sockets.Socket_Defib_LeftApex.getWorldPosition(lp);
     this.rig.sockets.Socket_Defib_RightSternum.getWorldPosition(rp);
+    const mid = new THREE.Vector3().addVectors(lp, rp).multiplyScalar(0.5);
+    this._emitSparks(38, mid, 1.85);
+
+    // Conductive gel smoke wisps rising 0.25m above both pad sites over 1.2s
     this._emitSmoke(12, lp);
     this._emitSmoke(12, rp);
 
@@ -888,24 +885,32 @@ export class MedicalVFXManager {
     this.bloodPoints.geometry.attributes.position.needsUpdate = true;
 
     // --- 2. DefibVFX Update ---
-    this.leftGelPad.visible = state.paddlesPlaced;
-    this.rightGelPad.visible = state.paddlesPlaced;
+    // Adhesive Apex/Sternum pads are permanently mounted on patientRig; hide legacy boxy gel overlay
+    this.leftGelPad.visible = false;
+    this.rightGelPad.visible = false;
 
-    // Static charge micro-sparks while charging > 70%
-    if (state.paddlesPlaced && (state.chargeProg > 0.7 || state.isCharged)) {
+    const lpWorld = new THREE.Vector3();
+    const rpWorld = new THREE.Vector3();
+    this.rig.sockets.Socket_Defib_LeftApex.getWorldPosition(lpWorld);
+    this.rig.sockets.Socket_Defib_RightSternum.getWorldPosition(rpWorld);
+    lpWorld.y += 0.014;
+    rpWorld.y += 0.014;
+
+    // Static charge micro-sparks while charging > 60% or charged
+    if (state.paddlesPlaced && (state.chargeProg > 0.6 || state.isCharged)) {
       this._staticSparkTimer += dt;
-      if (this._staticSparkTimer >= 0.085) {
+      if (this._staticSparkTimer >= 0.075) {
         this._staticSparkTimer = 0;
-        const pOrigin = Math.random() > 0.5 ? this.env.leftPaddle.position : this.env.rightPaddle.position;
+        const pOrigin = Math.random() > 0.5 ? lpWorld : rpWorld;
         this._emitSparks(2, pOrigin, 0.45);
       }
     }
 
-    // Multi-branch jagged electric arc lightning (0.18s)
+    // Multi-branch jagged electric arc lightning (0.18s) directly between Apex & Sternum pads
     if (this.arcTimer > 0) {
       this.arcTimer = Math.max(0, this.arcTimer - dt);
-      const a = this.env.leftPaddle.position;
-      const b = this.env.rightPaddle.position;
+      const a = lpWorld;
+      const b = rpWorld;
       this.arcBranches.forEach((line, idx) => {
         line.visible = this.arcTimer > 0;
         if (!line.visible) return;
@@ -916,7 +921,7 @@ export class MedicalVFXManager {
           const p = a.clone().lerp(b, t);
           if (i > 0 && i < 9) {
             p.x += (Math.random() - 0.5) * spread;
-            p.y += (Math.random() - 0.5) * spread + Math.sin(t * Math.PI) * 0.03;
+            p.y += (Math.random() - 0.5) * spread + Math.sin(t * Math.PI) * 0.045;
             p.z += (Math.random() - 0.5) * spread;
           }
           pts.push(p);
@@ -1046,7 +1051,7 @@ export class MedicalVFXManager {
     }
 
     // --- 5. CPRVFX 3D Diegetic Sternum Ring ---
-    const cprOn = state.activeTool === 'CPR';
+    const cprOn = state.activeTool === 'CPR' || Boolean(sim._cprModeActive);
     this.cprGroup.visible = cprOn;
     if (cprOn) {
       this.cprMetronomePhase = (this.cprMetronomePhase + (110 / 60) * dt) % 1;

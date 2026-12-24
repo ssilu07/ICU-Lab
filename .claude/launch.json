@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "icu-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "WebPreview",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    }
+  ]
+}

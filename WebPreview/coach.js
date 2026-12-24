@@ -455,7 +455,7 @@
       const el = document.getElementById(id);
       return el && !el.classList.contains('hidden');
     });
-    sim.paused = modalOpen;
+    sim.paused = modalOpen || Boolean(window._userPaused);
   }
   window.syncModalPausedState = syncPausedState;
 
@@ -720,7 +720,7 @@
   window.addEventListener('icu-case-loaded', (e) => {
     const c = e.detail;
     lastSpotlightKey = '';
-    if (guidedMode && c) {
+    if (guidedMode && c && !document.body.classList.contains('resus-mode-active')) {
       openBriefingForCase(c);
     }
   });
@@ -760,7 +760,7 @@
 
   // Initial sync if case 0 already loaded before coach.js ran
   updateGuidedUI();
-  if (window.icuSim?.activeCase && guidedMode) {
+  if (window.icuSim?.activeCase && guidedMode && !document.body.classList.contains('resus-mode-active')) {
     openBriefingForCase(window.icuSim.activeCase);
   }
 })();

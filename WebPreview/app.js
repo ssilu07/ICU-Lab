@@ -46,11 +46,19 @@ let hasProPass = !ENABLE_IN_APP_PAYWALL
   || localStorage.getItem('TraumaCraft_PaidFounder') === '1';
 let activeTool = null;
 let fullXRayToggle = false;
+let scanModeActive = document.body.classList.contains('scan-mode-active');
+let activeScanModality = 'chest_xray'; // 'chest_xray' | 'ct_scan' | 'fast' | 'efast'
+let ctSliceNorm = 0.35;
+window._userPaused = false;
 
-// Defib state
+// Touch pinch-to-zoom tracking
+const activePinchPointers = new Map();
+let lastPinchDist = null;
+
+// Defib state (adhesive Apex & Sternum pads mounted by default on patient chest)
 const energyLevels = [100, 150, 200, 300];
 let energyIdx = 2;
-let paddlesPlaced = false;
+let paddlesPlaced = true;
 let isCharging = false;
 let isCharged = false;
 let chargeProg = 0;
@@ -184,77 +192,125 @@ function evalPleth(p, t) {
 }
 
 function drawMonitorTrace(ctx, w, h, showNumerics) {
-  ctx.fillStyle = '#03080e';
+  ctx.fillStyle = '#030a12';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle hospital grid
-  ctx.strokeStyle = 'rgba(34, 230, 255, 0.07)';
+  // Subtle clinical monitor grid
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.08)';
   ctx.lineWidth = 1;
-  for (let x = 0; x < w; x += 28) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
-  for (let y = 0; y < h; y += 28) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  const gStep = showNumerics ? 24 : 20;
+  for (let x = 0; x < w; x += gStep) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += gStep) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
 
-  const traceW = showNumerics ? w * 0.70 : w;
-  const gap = 9;
-
+  const traceW = showNumerics ? w * 0.58 : w;
+  const gap = 8;
   const isMobileCtx = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  // Green ECG Trace
-  ctx.strokeStyle = '#2cf568';
-  ctx.lineWidth = showNumerics ? 2.8 : 1.9;
-  ctx.shadowColor = '#2cf568';
-  ctx.shadowBlur = isMobileCtx ? 0 : 7;
+
+  if (showNumerics) {
+    // Divider separating waveform pane from right numeric column
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(traceW + 2, 12);
+    ctx.lineTo(traceW + 2, h - 12);
+    ctx.stroke();
+
+    // Header label: ECG (Lead II)
+    ctx.font = '700 16px "Space Grotesk", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#7effa8';
+    ctx.fillText('ECG (Lead II)', 14, 24);
+
+    // Subtle Pleth label
+    ctx.font = '700 12px "Space Grotesk", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#5ee8ff';
+    ctx.fillText('Pleth / SpO₂', 14, h * 0.64);
+  }
+
+  // Vivid Green ECG Trace
+  const ecgColor = (sim.isArrest || sim.rhythm === 'VTach') ? '#ff4655' : '#2eff6b';
+  ctx.strokeStyle = ecgColor;
+  ctx.lineWidth = showNumerics ? 3.2 : 2.1;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowColor = ecgColor;
+  ctx.shadowBlur = isMobileCtx ? 0 : 9;
   ctx.beginPath();
   let penDown = false;
   for (let i = 0; i < SAMPLES; i++) {
     const distAhead = (i - writeIdx + SAMPLES) % SAMPLES;
     if (distAhead > 0 && distAhead < gap) { penDown = false; continue; }
-    const x = (i / (SAMPLES - 1)) * traceW;
-    const y = h * 0.33 - ecgBuf[i] * (h * 0.24);
+    const x = 6 + (i / (SAMPLES - 1)) * (traceW - 12);
+    const y = (showNumerics ? h * 0.40 : h * 0.38) - ecgBuf[i] * (showNumerics ? h * 0.24 : h * 0.25);
     if (!penDown) { ctx.moveTo(x, y); penDown = true; } else ctx.lineTo(x, y);
   }
   ctx.stroke();
 
-  // Cyan Pleth / SpO2 Trace
-  ctx.strokeStyle = '#22e6ff';
-  ctx.shadowColor = '#22e6ff';
-  ctx.lineWidth = showNumerics ? 2.4 : 1.6;
+  // Cyan Pleth / SpO₂ Trace
+  ctx.strokeStyle = '#00d8ff';
+  ctx.shadowColor = '#00d8ff';
+  ctx.lineWidth = showNumerics ? 2.4 : 1.7;
   ctx.beginPath();
   penDown = false;
   for (let i = 0; i < SAMPLES; i++) {
     const distAhead = (i - writeIdx + SAMPLES) % SAMPLES;
     if (distAhead > 0 && distAhead < gap) { penDown = false; continue; }
-    const x = (i / (SAMPLES - 1)) * traceW;
-    const y = h * 0.74 - plethBuf[i] * (h * 0.16);
+    const x = 6 + (i / (SAMPLES - 1)) * (traceW - 12);
+    const y = h * 0.80 - plethBuf[i] * (h * 0.12);
     if (!penDown) { ctx.moveTo(x, y); penDown = true; } else ctx.lineTo(x, y);
   }
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // Scanning cursor line
-  const scanX = (writeIdx / (SAMPLES - 1)) * traceW;
-  ctx.fillStyle = 'rgba(34, 230, 255, 0.25)';
+  // Scanning sweep cursor
+  const scanX = 6 + (writeIdx / (SAMPLES - 1)) * (traceW - 12);
+  ctx.fillStyle = 'rgba(0, 229, 255, 0.32)';
   ctx.fillRect(scanX, 0, 3, h);
 
   if (showNumerics) {
-    const rx = traceW + 14;
-    ctx.font = 'bold 42px Consolas, monospace';
-    ctx.fillStyle = sim.isArrest ? '#ff3b47' : '#2cf568';
-    ctx.fillText(sim.isArrest ? '---' : String(Math.round(sim.hr)), rx, 56);
+    const rx = traceW + 16;
+    const hrVal = sim.isArrest ? '---' : String(Math.round(sim.hr));
+    const hrCol = sim.isArrest ? '#ff2e44' : '#2eff6b';
 
-    ctx.font = 'bold 26px Consolas, monospace';
-    ctx.fillStyle = sim.sys < 90 ? '#ff4a54' : '#ffffff';
-    ctx.fillText(`${Math.round(sim.sys)}/${Math.round(sim.dia)}`, rx, 108);
+    // HR stack
+    ctx.font = '700 13px "Space Grotesk", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#8ef5aa';
+    ctx.fillText('HR', rx, 26);
+    ctx.font = '800 50px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = hrCol;
+    ctx.fillText(hrVal, rx, 70);
+    ctx.font = '700 14px "Space Grotesk", sans-serif';
+    ctx.fillStyle = '#9ac0d8';
+    ctx.fillText('bpm', rx + 114, 68);
 
-    ctx.font = 'bold 34px Consolas, monospace';
-    ctx.fillStyle = sim.spo2 < 88 ? '#ff6a33' : '#22e6ff';
-    ctx.fillText(`${Math.round(sim.spo2)}%`, rx, 162);
+    // SpO2 stack
+    ctx.font = '700 13px "Space Grotesk", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#75e8ff';
+    ctx.fillText('SpO₂', rx, 108);
+    ctx.font = '800 46px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = sim.spo2 < 88 ? '#ffd028' : '#00d8ff';
+    ctx.fillText(`${Math.round(sim.spo2)}%`, rx, 150);
 
-    ctx.font = 'bold 24px Consolas, monospace';
-    ctx.fillStyle = '#ffe047';
-    ctx.fillText(`RR ${Math.round(sim.rr)}`, rx, 206);
+    // BP stack
+    ctx.font = '700 13px "Space Grotesk", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText('BP', rx, 184);
+    ctx.font = '800 32px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = sim.sys < 90 && !sim.isArrest ? '#ff4d5a' : '#f8fafc';
+    ctx.fillText(`${Math.round(sim.sys)}/${Math.round(sim.dia)}`, rx, 218);
+    ctx.font = '700 12px "Space Grotesk", sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('mmHg', rx + 122, 216);
 
-    ctx.font = 'bold 14px Segoe UI, sans-serif';
-    ctx.fillStyle = sim.isArrest ? '#ff3b47' : '#80ffb0';
-    ctx.fillText(sim.rhythm.toUpperCase(), rx, 238);
+    // Bottom status bar
+    ctx.font = '700 13px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = (sim.isArrest || sim.rhythm === 'VTach') ? '#ff3b4d' : '#2eff6b';
+    const rCode = sim.rhythm === 'NormalSinus' ? 'NSR'
+      : sim.rhythm === 'SinusTachycardia' ? 'SINUS TACH'
+      : sim.rhythm === 'SinusBradycardia' ? 'SINUS BRADY'
+      : sim.rhythm === 'VTach' ? 'V-TACH'
+      : sim.rhythm === 'VFib' ? 'V-FIB'
+      : sim.rhythm.toUpperCase();
+    ctx.fillText(`● ${rCode}`, rx, 244);
   }
 }
 
@@ -274,10 +330,10 @@ const pointerNDC = new THREE.Vector2();
 const scanPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.32);
 
 const camPresets = [
-  { pos: [0.0, 2.22, 2.55], look: [0.0, 0.98, 0.0], fov: 48 },      // Overview
-  { pos: [-0.88, 1.56, 0.82], look: [-0.62, 1.06, 0.0], fov: 38 },  // Head/Airway
-  { pos: [0.02, 1.88, 1.12], look: [-0.08, 1.02, 0.0], fov: 42 },   // Chest/Thorax
-  { pos: [0.95, 1.75, 0.52], look: [1.28, 1.65, -1.25], fov: 34 }   // MonitorZoom
+  { pos: [-0.26, 1.82, 1.68], look: [-0.08, 1.06, -0.18], fov: 46, label: 'Resus Hero' },     // Heroic patient + pads + upper-right monitor + ER sign
+  { pos: [-0.90, 1.54, 0.78], look: [-0.60, 1.06, 0.0], fov: 38, label: 'Head / Airway' },     // Head & Oxygen Mask close-up
+  { pos: [-0.02, 1.86, 1.02], look: [-0.12, 1.04, 0.0], fov: 40, label: 'Chest / Pads' },      // Sternum CPR & Apex/Sternum pads
+  { pos: [0.68, 1.66, 0.22], look: [0.92, 1.60, -1.25], fov: 36, label: 'ICU Monitor' }        // Wall-mounted monitor zoom
 ];
 let curCamIdx = 0;
 let yawOff = 0, pitchOff = 0, targetFov = 48;
@@ -348,8 +404,8 @@ function init3DScene() {
   const initH = Math.max(1, container.clientHeight || window.innerHeight);
 
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x050a12);
-  scene.fog = new THREE.FogExp2(0x050a12, 0.075);
+  scene.background = new THREE.Color(0x040c14);
+  scene.fog = new THREE.FogExp2(0x040c14, 0.088);
 
   camera = new THREE.PerspectiveCamera(48, initW / initH, 0.08, 35);
   camera.position.set(...camPresets[0].pos);
@@ -432,8 +488,8 @@ function init3DScene() {
   scene.add(clinicalRim);
   scene.add(clinicalRim.target);
 
-  // Primary Key Light — Overhead Surgical LED Lamp (5600K, 48 deg, soft PCF shadows)
-  surgSpot = new THREE.SpotLight(0xf6fbff, 13.5, 11, THREE.MathUtils.degToRad(48), 0.46, 2.0);
+  // Primary Key Light — Overhead Surgical LED Lamp (balanced so skin & white defib pads never clip)
+  surgSpot = new THREE.SpotLight(0xf2f9ff, 10.2, 11, THREE.MathUtils.degToRad(50), 0.52, 2.0);
   surgSpot.position.set(0, 3.05, 0.05);
   surgSpot.target.position.set(-0.08, 0.96, 0);
   surgSpot.castShadow = isHighQ;
@@ -501,6 +557,96 @@ function init3DScene() {
   const headRail = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, 0.04), mats.chromeSteel);
   headRail.position.set(0, 1.42, -1.91);
   scene.add(headRail);
+
+  // Red Glowing "ER" Back-Wall Illuminated Sign
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 192;
+  const sCtx = signCanvas.getContext('2d');
+  sCtx.fillStyle = '#180509';
+  sCtx.fillRect(0, 0, 512, 192);
+  sCtx.strokeStyle = 'rgba(255, 46, 68, 0.72)';
+  sCtx.lineWidth = 8;
+  sCtx.strokeRect(12, 12, 488, 168);
+  sCtx.font = '800 128px "Chakra Petch", "Space Grotesk", "Segoe UI", sans-serif';
+  sCtx.textAlign = 'center';
+  sCtx.textBaseline = 'middle';
+  sCtx.shadowColor = '#ff1c35';
+  sCtx.shadowBlur = 32;
+  sCtx.fillStyle = '#ff2e44';
+  sCtx.fillText('ER', 256, 102);
+  sCtx.shadowBlur = 12;
+  sCtx.fillStyle = '#ffc2c9';
+  sCtx.fillText('ER', 256, 102);
+  const signTex = new THREE.CanvasTexture(signCanvas);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  const signHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 0.38, 0.07),
+    new THREE.MeshStandardMaterial({ color: 0x0b121b, roughness: 0.4, metalness: 0.65 })
+  );
+  signHousing.position.set(-0.62, 2.02, -1.90);
+  scene.add(signHousing);
+  const signFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.84, 0.31),
+    new THREE.MeshStandardMaterial({
+      color: 0x24060a,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: signTex,
+      emissiveIntensity: 1.65,
+      roughness: 0.22
+    })
+  );
+  signFace.position.set(-0.62, 2.02, -1.86);
+  scene.add(signFace);
+
+  const traumaSignGlow = new THREE.PointLight(0xff2b3e, 1.35, 5.2, 1.7);
+  traumaSignGlow.position.set(-0.62, 1.98, -1.55);
+  scene.add(traumaSignGlow);
+
+  // Dimmed Secondary Background ICU Monitor (Left Wall depth cue)
+  const auxMonGroup = new THREE.Group();
+  auxMonGroup.position.set(-1.72, 1.62, -1.55);
+  auxMonGroup.rotation.y = 0.42;
+  scene.add(auxMonGroup);
+  auxMonGroup.add(new THREE.Mesh(
+    new THREE.BoxGeometry(0.82, 0.50, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0x0f1822, roughness: 0.35, metalness: 0.6 })
+  ));
+  const auxScreenCanvas = document.createElement('canvas');
+  auxScreenCanvas.width = 256;
+  auxScreenCanvas.height = 160;
+  const aCtx = auxScreenCanvas.getContext('2d');
+  aCtx.fillStyle = '#030c14';
+  aCtx.fillRect(0, 0, 256, 160);
+  aCtx.strokeStyle = 'rgba(0, 229, 255, 0.32)';
+  aCtx.lineWidth = 2;
+  aCtx.beginPath();
+  for (let x = 0; x < 256; x += 4) {
+    const y = 52 + Math.sin(x * 0.14) * 14 * (Math.abs((x % 64) - 32) < 8 ? 2.1 : 0.35);
+    if (x === 0) aCtx.moveTo(x, y); else aCtx.lineTo(x, y);
+  }
+  aCtx.stroke();
+  aCtx.strokeStyle = 'rgba(46, 229, 157, 0.28)';
+  aCtx.beginPath();
+  for (let x = 0; x < 256; x += 4) {
+    const y = 112 + Math.sin(x * 0.09) * 10;
+    if (x === 0) aCtx.moveTo(x, y); else aCtx.lineTo(x, y);
+  }
+  aCtx.stroke();
+  const auxTex = new THREE.CanvasTexture(auxScreenCanvas);
+  auxTex.colorSpace = THREE.SRGBColorSpace;
+  const auxScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.74, 0.42),
+    new THREE.MeshStandardMaterial({
+      color: 0x02080e,
+      emissive: new THREE.Color(0x00c8e8),
+      emissiveMap: auxTex,
+      emissiveIntensity: 0.48,
+      roughness: 0.3
+    })
+  );
+  auxScreen.position.z = 0.032;
+  auxMonGroup.add(auxScreen);
 
   // -------------------------------------------------------------------------
   // B. TRAUMA BAY ARCHITECTURE & CALIBRATED PBR PROPS
@@ -589,7 +735,7 @@ function init3DScene() {
     new THREE.Vector3(-0.83, 1.82, -0.78),
     new THREE.Vector3(-0.74, 1.38, -0.68),
     new THREE.Vector3(-0.42, 1.08, -0.52),
-    new THREE.Vector3(-0.02, 1.03, -0.34)
+    new THREE.Vector3(0.000, 1.030, -0.288)
   ]);
   const ivTubing = new THREE.Mesh(new THREE.TubeGeometry(ivTubeCurve, 26, 0.0045, 8, false), mats.medicalSilicone);
   scene.add(ivTubing);
@@ -697,7 +843,8 @@ function init3DScene() {
   rightPaddle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.065, 0.14), mats.surgicalSteel);
   leftPaddle.position.set(-1.54, 0.96, -0.58);
   rightPaddle.position.set(-1.30, 0.96, -0.58);
-  leftPaddle.castShadow = rightPaddle.castShadow = true;
+  leftPaddle.visible = false;
+  rightPaddle.visible = false;
   scene.add(leftPaddle, rightPaddle);
 
   // Initialize Part 4 Visceral Medical VFX Suite (reusing Part 3 IV Pole & Surgical Lamp)
@@ -711,11 +858,11 @@ function init3DScene() {
   sim.onDrugAdministered = (type, isOverdose) => vfx.triggerDrugAdministered(type, isOverdose);
 
   // -------------------------------------------------------------------------
-  // F. WALL-MOUNTED 3D ICU VITAL MONITOR (1.8x HDR Emissive + Obsidian Glass)
+  // F. WALL-MOUNTED 3D ICU VITAL MONITOR (Upper Right Hero Framing + HDR Bloom)
   // -------------------------------------------------------------------------
   const monitorGroup = new THREE.Group();
-  monitorGroup.position.set(1.28, 1.65, -1.25);
-  monitorGroup.rotation.y = -0.38;
+  monitorGroup.position.set(0.64, 1.62, -1.32);
+  monitorGroup.rotation.y = -0.26;
   scene.add(monitorGroup);
 
   bezelMat = new THREE.MeshPhysicalMaterial({
@@ -774,16 +921,569 @@ const xrayCtx = xrayCanvas.getContext('2d');
 
 function syncPatientXRayVisualMode() {
   if (!patientRig) return;
-  if (fullXRayToggle) {
-    setPatientXRayMode(patientRig, 'full');
+  if (scanModeActive) {
+    if (scannerTabletGroup) scannerTabletGroup.visible = false;
+    if (activeScanModality === 'ct_scan') {
+      const sliceX = -0.44 + ctSliceNorm * 0.58;
+      setPatientXRayMode(patientRig, 'full', { skinOpacity: 0.16, ctSlice: true, ctSliceX: sliceX });
+    } else if (activeScanModality === 'fast') {
+      setPatientXRayMode(patientRig, 'full', { skinOpacity: 0.24, ctSlice: false });
+    } else if (activeScanModality === 'efast') {
+      setPatientXRayMode(patientRig, 'full', { skinOpacity: 0.20, ctSlice: false });
+    } else {
+      setPatientXRayMode(patientRig, 'full', { skinOpacity: 0.18, ctSlice: false });
+    }
+  } else if (fullXRayToggle) {
+    setPatientXRayMode(patientRig, 'full', { skinOpacity: 0.26, ctSlice: false });
     if (scannerTabletGroup) scannerTabletGroup.visible = false;
   } else if (activeTool === 'Scanner') {
-    setPatientXRayMode(patientRig, 'stencil');
+    setPatientXRayMode(patientRig, 'stencil', { ctSlice: false });
     if (scannerTabletGroup) scannerTabletGroup.visible = true;
   } else {
-    setPatientXRayMode(patientRig, 'off');
+    setPatientXRayMode(patientRig, 'off', { ctSlice: false });
     if (scannerTabletGroup) scannerTabletGroup.visible = false;
   }
+}
+
+// --- SCAN MODE PUBLIC HOOKS (called by mobileHud.js) ---
+function applyScanModalityUI() {
+  const titleEl = document.getElementById('scanDiagTitle');
+  const previewCard = document.getElementById('scanModalityPreview');
+  const smpTitle = document.getElementById('smpTitle');
+  const smpBadge = document.getElementById('smpBadge');
+  const ctWrap = document.getElementById('smpCtSliderWrap');
+  const smpCap = document.getElementById('smpCaption');
+  const extraRow = document.getElementById('scanExtraRow');
+
+  const meta = {
+    chest_xray: {
+      title: '3D Scan (X-Ray)',
+      showPreview: false
+    },
+    ct_scan: {
+      title: 'CT Scan (Axial)',
+      showPreview: true,
+      pTitle: 'AXIAL CT SLICE',
+      pBadge: ctSliceNorm < 0.56 ? 'THORAX' : 'ABDOMEN',
+      showCtSlider: true,
+      cap: 'Sweep slider across thorax & spleen'
+    },
+    fast: {
+      title: 'FAST (Ultrasound)',
+      showPreview: true,
+      pTitle: 'FAST CONE (LUQ)',
+      pBadge: sim.intBleed > 0.5 && !sim.isIntClamped ? 'FLUID+' : 'CLEAR',
+      showCtSlider: false,
+      cap: sim.intBleed > 0.5 && !sim.isIntClamped ? 'Anechoic fluid stripe at spleen recess' : 'No free intraperitoneal fluid'
+    },
+    efast: {
+      title: 'eFAST (Trauma)',
+      showPreview: true,
+      pTitle: 'eFAST M-MODE',
+      pBadge: sim.pneumo > 0.08 ? 'BARCODE' : 'SEASHORE',
+      showCtSlider: false,
+      cap: sim.pneumo > 0.08 ? 'Absent lung sliding (Pneumothorax)' : 'Normal pleural lung sliding'
+    }
+  };
+  const m = meta[activeScanModality] || meta.chest_xray;
+  if (titleEl) titleEl.textContent = m.title;
+  if (extraRow) extraRow.classList.toggle('hidden', activeScanModality === 'chest_xray');
+
+  if (previewCard) {
+    previewCard.classList.toggle('hidden', !scanModeActive || !m.showPreview);
+  }
+  if (m.showPreview) {
+    if (smpTitle) smpTitle.textContent = m.pTitle;
+    if (smpBadge) smpBadge.textContent = m.pBadge;
+    if (ctWrap) ctWrap.classList.toggle('hidden', !m.showCtSlider);
+    if (smpCap) smpCap.textContent = m.cap;
+  }
+
+  // Auto-confirm ultrasound diagnosis when inspecting FAST / eFAST with active internal bleed
+  if (scanModeActive && (activeScanModality === 'fast' || activeScanModality === 'efast') && sim.intBleed > 0.5 && !sim.hasUSDiag) {
+    sim.hasUSDiag = true;
+    showToast('FAST ULTRASOUND CONFIRMED: Splenic free fluid detected! Apply Surgical Clamp.');
+  }
+}
+
+window.setScanModeActive = (active) => {
+  scanModeActive = Boolean(active);
+  if (scanModeActive) {
+    // Close any open tool sheet so the X-Ray hero view stays clean
+    if (activeTool) {
+      activeTool = null;
+      document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('contextPanel')?.classList.add('hidden');
+      document.getElementById('xrayScannerOverlay')?.classList.add('hidden');
+      if (ambuMesh) ambuMesh.visible = false;
+      if (patientRig?.oxygenMaskGroup) patientRig.oxygenMaskGroup.visible = true;
+    }
+    setCameraPreset(0);
+  } else {
+    document.getElementById('scanModalityPreview')?.classList.add('hidden');
+  }
+  syncPatientXRayVisualMode();
+  applyScanModalityUI();
+};
+
+window.setScanModality = (modality) => {
+  activeScanModality = modality || 'chest_xray';
+  syncPatientXRayVisualMode();
+  applyScanModalityUI();
+  if (activeScanModality === 'ct_scan') {
+    showToast('CT Scan active — sweep axial slice slider to inspect thorax & spleen.');
+  } else if (activeScanModality === 'fast') {
+    showToast('FAST Ultrasound active — checking LUQ splenorenal recess for free fluid.');
+  } else if (activeScanModality === 'efast') {
+    showToast('eFAST Trauma active — assessing pleural lung sliding & pneumothorax.');
+  } else {
+    showToast('3D Chest X-Ray hologram active.');
+  }
+};
+
+window.setCTSlicePosition = (norm01) => {
+  ctSliceNorm = Math.max(0, Math.min(1, Number(norm01) || 0));
+  if (patientRig) {
+    patientRig.ctSliceX = -0.44 + ctSliceNorm * 0.58;
+  }
+  applyScanModalityUI();
+};
+
+window.cycleCameraPreset = () => {
+  const next = (curCamIdx + 1) % camPresets.length;
+  setCameraPreset(next);
+  const names = ['Overview', 'Head / Airway', 'Chest / Thorax', 'ICU Monitor'];
+  showToast(`Camera: ${names[next]}`);
+};
+
+window.toggleSimPause = () => {
+  window._userPaused = !window._userPaused;
+  window.syncModalPausedState?.();
+  if (!window.syncModalPausedState) sim.paused = window._userPaused;
+  const btn = document.getElementById('btnScanPause');
+  const icoPause = document.getElementById('icoScanPause');
+  const icoPlay = document.getElementById('icoScanPlay');
+  if (btn) {
+    btn.classList.toggle('is-paused', window._userPaused);
+    btn.setAttribute('aria-pressed', String(window._userPaused));
+    btn.setAttribute('aria-label', window._userPaused ? 'Resume Simulation' : 'Pause Simulation');
+  }
+  if (icoPause) icoPause.classList.toggle('hidden', window._userPaused);
+  if (icoPlay) icoPlay.classList.toggle('hidden', !window._userPaused);
+  showToast(window._userPaused ? 'Simulation paused' : 'Simulation resumed');
+};
+
+// --- PROCEDURAL SCAN MODE THUMBNAIL RENDERERS (Live Physiology-Driven!) ---
+const thumbChestEl = document.getElementById('thumbChestXRay');
+const thumbCTEl = document.getElementById('thumbCTScan');
+const thumbFASTEl = document.getElementById('thumbFAST');
+const thumbEFASTEl = document.getElementById('thumbEFAST');
+const smpCanvasEl = document.getElementById('smpCanvas');
+
+function drawChestXRayThumb(canvas, pneumo, timeSec) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  const bg = ctx.createRadialGradient(w * 0.5, h * 0.48, 4, w * 0.5, h * 0.5, w * 0.65);
+  bg.addColorStop(0, '#0c3048');
+  bg.addColorStop(1, '#020b14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle scanline
+  const sy = ((timeSec * 22) % h);
+  ctx.fillStyle = 'rgba(0, 229, 255, 0.08)';
+  ctx.fillRect(0, sy, w, 6);
+
+  // Spine
+  ctx.fillStyle = 'rgba(130, 235, 255, 0.55)';
+  ctx.fillRect(w * 0.5 - 3, 10, 6, h - 18);
+
+  // Ribcage arcs
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.85)';
+  ctx.lineWidth = 2.0;
+  for (let i = 0; i < 6; i++) {
+    const y = 20 + i * 9.5;
+    const rx = 20 + Math.sin((i / 5) * Math.PI) * 14;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, y, rx, 7, 0, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.stroke();
+  }
+  // Clavicles
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(18, 17); ctx.quadraticCurveTo(w * 0.5, 24, w - 18, 17);
+  ctx.stroke();
+
+  // Right lung (healthy translucent pink-red)
+  ctx.fillStyle = 'rgba(255, 110, 128, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(w * 0.36, 44, 13, 21, 0.14, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Left lung (collapsed if pneumo > 0.08)
+  const scale = 1 - pneumo * 0.45;
+  ctx.fillStyle = pneumo > 0.08 ? 'rgba(165, 218, 232, 0.28)' : 'rgba(255, 110, 128, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(w * 0.64, 44, 13 * scale, 21 * scale, -0.14, 0, Math.PI * 2);
+  ctx.fill();
+  if (pneumo > 0.08) {
+    ctx.strokeStyle = 'rgba(255, 59, 77, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  // Heart glow
+  const beat = 1 + Math.max(0, Math.sin(timeSec * Math.max(2, (sim.hr || 75) / 60) * Math.PI * 2)) * 0.14;
+  ctx.fillStyle = 'rgba(255, 59, 88, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(w * 0.55, 48, 8 * beat, 10 * beat, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawCTScanThumb(canvas, pneumo, bleed, sliceNorm, timeSec) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = '#04090f';
+  ctx.fillRect(0, 0, w, h);
+
+  // Outer torso axial contour
+  ctx.fillStyle = '#182634';
+  ctx.strokeStyle = 'rgba(160, 215, 240, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.5, h * 0.52, w * 0.40, h * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Spine vertebra (bottom center)
+  ctx.fillStyle = '#d4f2ff';
+  ctx.beginPath();
+  ctx.arc(w * 0.5, h * 0.72, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  const isThorax = sliceNorm < 0.56;
+  if (isThorax) {
+    // Left/Right lung fields
+    ctx.fillStyle = '#06111a';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.34, h * 0.48, 12, 16, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    const lScale = 1 - pneumo * 0.45;
+    ctx.fillStyle = '#06111a';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.66, h * 0.48, 12 * lScale, 16 * lScale, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (pneumo > 0.08) {
+      ctx.strokeStyle = 'rgba(255, 59, 77, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(w * 0.68, h * 0.40, 9, -Math.PI * 0.4, Math.PI * 0.6);
+      ctx.stroke();
+    }
+    // Heart cross-section
+    ctx.fillStyle = 'rgba(205, 86, 102, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.52, h * 0.45, 9, 11, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Abdomen: Liver (left screen) + Spleen (right screen)
+    ctx.fillStyle = 'rgba(130, 155, 175, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.33, h * 0.50, 15, 12, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6);
+    ctx.fillStyle = bleed > 0.5 ? `rgba(255, 59, 77, ${0.48 + pulse * 0.32})` : 'rgba(110, 145, 168, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.68, h * 0.50, 12, 10, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle dashed crosshair
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, 4); ctx.lineTo(w * 0.5, h - 4);
+  ctx.moveTo(4, h * 0.52); ctx.lineTo(w - 4, h * 0.52);
+  ctx.stroke();
+}
+
+function drawUltrasoundCone(canvas, mode, pneumo, bleed, timeSec) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = '#03080e';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, 6);
+  ctx.arc(w * 0.5, 6, h * 0.94, Math.PI * 0.24, Math.PI * 0.76);
+  ctx.closePath();
+  ctx.clip();
+
+  // Base ultrasound speckle gradient
+  const grad = ctx.createRadialGradient(w * 0.5, 8, 6, w * 0.5, 16, h * 0.96);
+  grad.addColorStop(0, '#445868');
+  grad.addColorStop(0.45, '#1f2e3b');
+  grad.addColorStop(1, '#091119');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Tissue acoustic bands
+  for (let i = 0; i < 6; i++) {
+    const r = 18 + i * (h * 0.13);
+    ctx.strokeStyle = `rgba(175, 210, 232, ${0.18 + (i % 2) * 0.08})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(w * 0.5, 6, r, Math.PI * 0.22, Math.PI * 0.78);
+    ctx.stroke();
+  }
+
+  // Sweeping beam line
+  const sweepA = Math.PI * (0.28 + (Math.sin(timeSec * 2.2) * 0.5 + 0.5) * 0.44);
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, 6);
+  ctx.lineTo(w * 0.5 + Math.cos(sweepA) * h, 6 + Math.sin(sweepA) * h);
+  ctx.stroke();
+
+  if (mode === 'fast') {
+    // Anechoic dark free fluid stripe near spleen recess when bleeding
+    if (bleed > 0.5) {
+      const pulse = 0.55 + 0.45 * Math.sin(timeSec * 5.2);
+      ctx.fillStyle = '#020509';
+      ctx.beginPath();
+      ctx.ellipse(w * 0.54, h * 0.56, w * 0.22, h * 0.10, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 59, 77, ${0.5 + pulse * 0.4})`;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(46, 229, 157, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(w * 0.52, h * 0.55, w * 0.18, h * 0.08, -0.12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // eFAST: Pleural line + M-mode barcode vs seashore sign
+    const hasPneumo = pneumo > 0.08;
+    ctx.strokeStyle = hasPneumo ? 'rgba(255, 203, 47, 0.9)' : 'rgba(46, 229, 157, 0.9)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.20, h * 0.40);
+    ctx.lineTo(w * 0.80, h * 0.40);
+    ctx.stroke();
+
+    if (hasPneumo) {
+      // Stratosphere / Barcode parallel lines
+      for (let y = h * 0.46; y < h * 0.88; y += 6) {
+        ctx.fillStyle = `rgba(255, 195, 64, ${0.28 + ((y / 6) % 2) * 0.22})`;
+        ctx.fillRect(w * 0.18, y, w * 0.64, 2);
+      }
+    } else {
+      // Granular seashore texture below pleural line
+      for (let i = 0; i < 42; i++) {
+        const px = w * 0.22 + ((i * 37 + Math.floor(timeSec * 30)) % Math.floor(w * 0.56));
+        const py = h * 0.45 + ((i * 19) % Math.floor(h * 0.40));
+        ctx.fillStyle = 'rgba(130, 235, 210, 0.35)';
+        ctx.fillRect(px, py, 3, 2);
+      }
+    }
+  }
+
+  ctx.restore();
+  // Sector outline border
+  ctx.strokeStyle = 'rgba(180, 228, 250, 0.38)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, 6);
+  ctx.arc(w * 0.5, 6, h * 0.94, Math.PI * 0.24, Math.PI * 0.76);
+  ctx.closePath();
+  ctx.stroke();
+}
+
+let _lastThumbDrawMs = 0;
+function updateScanThumbsAndPreview(nowMs, timeSec) {
+  if (!scanModeActive || nowMs - _lastThumbDrawMs < 90) return;
+  _lastThumbDrawMs = nowMs;
+
+  const activeBleed = sim.isIntClamped ? 0 : sim.intBleed;
+  drawChestXRayThumb(thumbChestEl, sim.pneumo, timeSec);
+  drawCTScanThumb(thumbCTEl, sim.pneumo, activeBleed, ctSliceNorm, timeSec);
+  drawUltrasoundCone(thumbFASTEl, 'fast', sim.pneumo, activeBleed, timeSec);
+  drawUltrasoundCone(thumbEFASTEl, 'efast', sim.pneumo, activeBleed, timeSec);
+
+  const previewCard = document.getElementById('scanModalityPreview');
+  if (previewCard && !previewCard.classList.contains('hidden') && smpCanvasEl) {
+    if (activeScanModality === 'ct_scan') {
+      drawCTScanThumb(smpCanvasEl, sim.pneumo, activeBleed, ctSliceNorm, timeSec);
+    } else if (activeScanModality === 'fast') {
+      drawUltrasoundCone(smpCanvasEl, 'fast', sim.pneumo, activeBleed, timeSec);
+    } else if (activeScanModality === 'efast') {
+      drawUltrasoundCone(smpCanvasEl, 'efast', sim.pneumo, activeBleed, timeSec);
+    }
+  }
+}
+
+// --- LIVE DIAGNOSTIC CARD + 3D-ANCHORED ORGAN CALLOUTS ---
+const _projLung = new THREE.Vector3();
+const _projSpleen = new THREE.Vector3();
+let _lastDiagKey = '';
+
+function updateSingleCallout(organObj, lineEl, dotEl, ringEl, pillEl, viewW, viewH, sideDir) {
+  if (!organObj || !lineEl || !dotEl || !ringEl || !pillEl) return;
+  organObj.getWorldPosition(_projLung);
+  _projLung.project(camera);
+
+  const inFrustum = _projLung.z >= -1 && _projLung.z <= 1
+    && _projLung.x >= -1.05 && _projLung.x <= 1.05
+    && _projLung.y >= -1.05 && _projLung.y <= 1.05;
+
+  const vis = inFrustum ? '1' : '0';
+  lineEl.style.opacity = vis;
+  dotEl.style.opacity = vis;
+  ringEl.style.opacity = vis;
+  pillEl.style.opacity = vis;
+  if (!inFrustum) return;
+
+  const ax = (_projLung.x * 0.5 + 0.5) * viewW;
+  const ay = (-_projLung.y * 0.5 + 0.5) * viewH;
+
+  // Crisp elbow offset so callouts stay clear of the torso center, top cards & bottom thumbnail strip
+  const thumbStripEl = document.getElementById('scanThumbStrip');
+  let maxPillY = viewH - 224;
+  if (thumbStripEl) {
+    const stripRect = thumbStripEl.getBoundingClientRect();
+    const viewRect = container.getBoundingClientRect();
+    if (stripRect.height > 0 && viewRect.height > 0) {
+      maxPillY = Math.min(maxPillY, (stripRect.top - viewRect.top) - 28);
+    }
+  }
+  const elbowX = sideDir < 0 ? Math.max(64, ax - 36) : Math.min(viewW - 64, ax + 34);
+  const elbowY = sideDir < 0
+    ? Math.max(120, Math.min(maxPillY, ay - 46))
+    : Math.max(120, Math.min(maxPillY, ay + 46));
+  const endX = sideDir < 0 ? Math.max(54, elbowX - 30) : Math.min(viewW - 54, elbowX + 26);
+  const endY = elbowY;
+
+  dotEl.setAttribute('cx', ax.toFixed(1));
+  dotEl.setAttribute('cy', ay.toFixed(1));
+  ringEl.setAttribute('cx', ax.toFixed(1));
+  ringEl.setAttribute('cy', ay.toFixed(1));
+  lineEl.setAttribute('points', `${ax.toFixed(1)},${ay.toFixed(1)} ${elbowX.toFixed(1)},${elbowY.toFixed(1)} ${endX.toFixed(1)},${endY.toFixed(1)}`);
+
+  pillEl.style.transform = `translate3d(${endX.toFixed(1)}px, ${endY.toFixed(1)}px, 0) translate(${sideDir < 0 ? '-50%' : '-50%'}, -50%)`;
+}
+
+function updateScanHUDAndCallouts() {
+  if (!scanModeActive) return;
+
+  // 1. Update diagnostic card text & semantic status colors ONLY when state changes
+  const isCollapsed = sim.pneumo > 0.05;
+  const collapsePct = Math.round(Math.min(100, sim.pneumo * 47));
+  const activeBleed = sim.isIntClamped ? 0 : sim.intBleed;
+  const bleedLabel = sim.isIntClamped ? 'Controlled'
+    : activeBleed >= 28 ? 'Severe'
+    : activeBleed >= 14 ? 'Moderate'
+    : activeBleed > 0.5 ? 'Minor'
+    : 'Clear';
+  const bleedCls = sim.isIntClamped || activeBleed <= 0.5 ? 'ok'
+    : activeBleed >= 28 ? 'critical'
+    : 'warn';
+
+  const key = `${activeScanModality}|${isCollapsed}|${collapsePct}|${bleedLabel}|${Math.round(ctSliceNorm * 100)}|${Math.round(sim.rr)}`;
+  if (key !== _lastDiagKey) {
+    _lastDiagKey = key;
+    const lungStatEl = document.getElementById('scanLungStatus');
+    const lungSubEl = document.getElementById('scanLungSub');
+    const lungIcoEl = document.getElementById('scanLungIcon');
+    if (lungStatEl) {
+      lungStatEl.textContent = isCollapsed ? 'Collapsed' : 'Expanded';
+      lungStatEl.className = isCollapsed ? 'status-critical' : 'status-ok';
+    }
+    if (lungSubEl) lungSubEl.textContent = isCollapsed ? `(~${collapsePct}%)` : '(100%)';
+    if (lungIcoEl) lungIcoEl.classList.toggle('is-ok', !isCollapsed);
+
+    const bleedStatEl = document.getElementById('scanBleedStatus');
+    const bleedSubEl = document.getElementById('scanBleedSub');
+    const bleedIcoEl = document.getElementById('scanBleedIcon');
+    if (bleedStatEl) {
+      bleedStatEl.textContent = bleedLabel;
+      bleedStatEl.className = bleedCls === 'critical' ? 'status-critical' : bleedCls === 'warn' ? 'status-warn' : 'status-ok';
+    }
+    if (bleedSubEl) bleedSubEl.textContent = activeBleed > 0.5 ? `(${Math.round(activeBleed)} mL/s)` : '';
+    if (bleedIcoEl) {
+      bleedIcoEl.classList.toggle('is-warn', bleedCls === 'warn');
+      bleedIcoEl.classList.toggle('is-ok', bleedCls === 'ok');
+    }
+
+    const extraLbl = document.getElementById('scanExtraLabel');
+    const extraVal = document.getElementById('scanExtraVal');
+    if (extraLbl && extraVal) {
+      if (activeScanModality === 'ct_scan') {
+        extraLbl.textContent = 'SLICE LEVEL';
+        extraVal.textContent = ctSliceNorm < 0.56 ? `T${Math.round(2 + ctSliceNorm * 14)} Thorax` : `L${Math.round(1 + (ctSliceNorm - 0.56) * 10)} Abdomen`;
+      } else if (activeScanModality === 'fast') {
+        extraLbl.textContent = 'FREE FLUID';
+        extraVal.textContent = activeBleed > 0.5 ? 'Positive (LUQ)' : 'Negative';
+      } else if (activeScanModality === 'efast') {
+        extraLbl.textContent = 'LUNG SLIDING';
+        extraVal.textContent = isCollapsed ? 'Absent (Barcode)' : 'Present (Seashore)';
+      }
+    }
+
+    // Update callout pill text & tone
+    const cLung = document.getElementById('calloutLung');
+    const cLungSub = document.getElementById('calloutLungSub');
+    if (cLung && cLungSub) {
+      cLungSub.textContent = isCollapsed ? '(Collapsed)' : '(Expanded)';
+      cLung.classList.toggle('is-critical', isCollapsed);
+      cLung.classList.toggle('is-ok', !isCollapsed);
+    }
+    const cSpleen = document.getElementById('calloutSpleen');
+    const cSpleenSub = document.getElementById('calloutSpleenSub');
+    if (cSpleen && cSpleenSub) {
+      cSpleenSub.textContent = sim.isIntClamped ? '(Clamped)' : (activeBleed > 0.5 ? '(Bleed)' : '(Intact)');
+      cSpleen.classList.toggle('is-critical', bleedCls === 'critical');
+      cSpleen.classList.toggle('is-warn', bleedCls === 'warn');
+      cSpleen.classList.toggle('is-ok', bleedCls === 'ok');
+    }
+
+    applyScanModalityUI();
+  }
+
+  // 2. Project 3D world organ anchors onto viewport every frame
+  if (!camera || !patientRig) return;
+  const viewW = container.clientWidth || window.innerWidth;
+  const viewH = container.clientHeight || window.innerHeight;
+  if (viewW <= 0 || viewH <= 0) return;
+
+  updateSingleCallout(
+    patientRig.organs.lungLeft,
+    document.getElementById('leaderLineLung'),
+    document.getElementById('leaderDotLung'),
+    document.getElementById('leaderRingLung'),
+    document.getElementById('calloutLung'),
+    viewW,
+    viewH,
+    -1
+  );
+  updateSingleCallout(
+    patientRig.organs.spleen,
+    document.getElementById('leaderLineSpleen'),
+    document.getElementById('leaderDotSpleen'),
+    document.getElementById('leaderRingSpleen'),
+    document.getElementById('calloutSpleen'),
+    viewW,
+    viewH,
+    1
+  );
 }
 
 function updateXRayDiagnostics(dt, timeSec) {
@@ -836,20 +1536,20 @@ function updateXRayDiagnostics(dt, timeSec) {
     xrayCtx.fill();
   }
 
-  // World-space distance check against actual 3D Right Lung & Spleen
+  // World-space distance check against actual 3D Left Lung & Spleen
   const sx = scannerTabletGroup ? scannerTabletGroup.position.x : -0.14;
   const sz = scannerTabletGroup ? scannerTabletGroup.position.z : 0.0;
   const region = sx < -0.04 ? 'THORAX (CHEST)' : 'ABDOMEN (FAST)';
   document.getElementById('xrayCoords').textContent = region;
 
   const badge = document.getElementById('xrayFindingBadge');
-  const distLung = Math.hypot(sx - (-0.27), sz - 0.086);
-  const distSpleen = Math.hypot(sx - 0.06, sz - (-0.095));
+  const distLung = Math.hypot(sx - (-0.278), sz - (-0.088));
+  const distSpleen = Math.hypot(sx - 0.045, sz - (-0.092));
 
   if (hasPneumo && (distLung < 0.28 || Math.abs(scannerNormX - 0.44) < 0.10)) {
     lungHover += dt;
     if (lungHover > 0.45) {
-      badge.textContent = '⚠ RIGHT TENSION PNEUMOTHORAX DETECTED! USE CHEST NEEDLE';
+      badge.textContent = '⚠ LEFT TENSION PNEUMOTHORAX DETECTED! USE CHEST NEEDLE';
     }
   } else if (hasIntBleed && (distSpleen < 0.30 || Math.abs(scannerNormX - 0.58) < 0.12)) {
     spleenHover += dt;
@@ -877,6 +1577,7 @@ function selectTool(tool) {
   document.getElementById('xrayScannerOverlay').classList.toggle('hidden', activeTool !== 'Scanner');
 
   if (ambuMesh) ambuMesh.visible = activeTool === 'AmbuBag';
+  if (patientRig?.oxygenMaskGroup) patientRig.oxygenMaskGroup.visible = activeTool !== 'AmbuBag';
   syncPatientXRayVisualMode();
 
   if (!activeTool) {
@@ -916,7 +1617,8 @@ function loadCaseByIndex(idx) {
     return;
   }
   sim.loadCase(c);
-  paddlesPlaced = false; isCharging = false; isCharged = false; chargeProg = 0;
+  paddlesPlaced = true; isCharging = false; isCharged = false; chargeProg = 0;
+  audio.setDefibCharge(false, 0);
   cprTimes = []; cprCombo = 0; lungHover = 0; spleenHover = 0;
   const comboEl = document.getElementById('cprComboBadge');
   if (comboEl) comboEl.classList.add('hidden');
@@ -932,6 +1634,10 @@ function loadCaseByIndex(idx) {
   document.getElementById('sandboxPanel').classList.toggle('hidden', !c.isSandbox);
   document.getElementById('caseModal').classList.add('hidden');
   document.getElementById('debriefModal').classList.add('hidden');
+  if (typeof updateScanHUDAndCallouts === 'function') {
+    _lastDiagKey = '';
+  }
+  syncPatientXRayVisualMode();
   updateDefibUI();
   showToast(`CASE 0${c.num}: ${c.title} — ${c.subtitle}`);
   window.dispatchEvent(new CustomEvent('icu-case-loaded', { detail: c }));
@@ -1297,11 +2003,35 @@ document.getElementById('btnDefibCharge').onclick = () => {
   if (!isCharged) isCharging = true;
   updateDefibUI();
 };
-document.getElementById('btnDefibShock').onclick = () => {
-  if (!paddlesPlaced || !isCharged) return;
+document.getElementById('btnDefibShock').onclick = deliverDefibShock;
+
+function deliverDefibShock() {
+  if (!paddlesPlaced) paddlesPlaced = true;
   const j = energyLevels[energyIdx];
-  const wasAsystole = sim.rhythm === 'Asystole';
-  isCharged = false; chargeProg = 0;
+  const wasNonShockable = sim.rhythm === 'Asystole' || sim.rhythm === 'PEA';
+
+  if (!isCharged) {
+    if (wasNonShockable) {
+      const alertEl = document.getElementById('aclsAlertOverlay');
+      if (alertEl) {
+        alertEl.classList.remove('hidden');
+        clearTimeout(window._aclsAlertBannerT);
+        window._aclsAlertBannerT = setTimeout(() => alertEl.classList.add('hidden'), 3400);
+      }
+      if (audio && audio.playWarningBuzzer) audio.playWarningBuzzer();
+      showToast('NON-SHOCKABLE RHYTHM! Start CPR + Epinephrine 1mg IV.');
+      return { ok: false, nonShockable: true };
+    }
+    isCharging = true;
+    updateDefibUI();
+    showToast(`Charging defibrillator to ${j} J...`);
+    return { ok: false, charging: true };
+  }
+
+  isCharged = false;
+  isCharging = false;
+  chargeProg = 0;
+  audio.setDefibCharge(false, 0);
   const res = sim.applyDefibShock(j);
   triggerHaptic([80, 30, 120]);
   triggerPatientDefibJolt(patientRig);
@@ -1309,12 +2039,13 @@ document.getElementById('btnDefibShock').onclick = () => {
   hitStopRemaining = reduceFlashing ? 0 : 0.065;
   if (!reduceFlashing) {
     const fl = document.getElementById('defibFlash');
-    if (fl) { fl.style.opacity = '0.82'; setTimeout(() => { fl.style.opacity = '0'; }, 140); }
+    if (fl) { fl.style.opacity = '0.88'; setTimeout(() => { fl.style.opacity = '0'; }, 140); }
   }
-  if (vfx) vfx.triggerDefibDischarge(wasAsystole);
+  if (vfx) vfx.triggerDefibDischarge(wasNonShockable);
   showToast(res.msg);
   updateDefibUI();
-};
+  return res;
+}
 
 // Needle & Clamp
 document.getElementById('btnInsertNeedle').onclick = () => {
@@ -1323,7 +2054,7 @@ document.getElementById('btnInsertNeedle').onclick = () => {
     sim.pneumo = 0;
     audio.playNoiseBurst(0.85, true);
     if (vfx) vfx.triggerNeedleDecompressionJet();
-    showToast('HISS! Tension Pneumothorax decompressed — right lung re-expanding!');
+    showToast('HISS! Tension Pneumothorax decompressed — left lung re-expanding!');
   } else showToast('No trapped pleural air detected.');
 };
 document.getElementById('btnApplyClamp').onclick = () => {
@@ -1339,7 +2070,7 @@ document.querySelectorAll('.sb-btn').forEach(b => b.onclick = () => {
   const act = b.dataset.sb;
   if (act === 'bleed') { sim.isTourniquet = false; sim.extBleed = 30; sim.initialExtBleed = 30; showToast('SANDBOX: Induced 30 mL/s arterial hemorrhage.'); }
   if (act === 'vfib') { sim.rhythm = 'VFib'; showToast('SANDBOX: Induced Ventricular Fibrillation (VFib).'); }
-  if (act === 'pneumo') { sim.pneumo = 0.9; showToast('SANDBOX: Induced Right Tension Pneumothorax.'); }
+  if (act === 'pneumo') { sim.pneumo = 0.9; showToast('SANDBOX: Induced Left Tension Pneumothorax.'); }
   if (act === 'airway') { sim.isIntubated = false; sim.airway = 0.85; showToast('SANDBOX: Induced severe Airway Obstruction.'); }
   if (act === 'reset') { sim.loadCase(window.TraumaCases[5]); showToast('SANDBOX: Restored patient to healthy baseline.'); }
 });
@@ -1467,11 +2198,18 @@ document.getElementById('btnShareCard').onclick = () => {
   showToast('Result Card PNG downloaded & summary copied! ' + txt);
 };
 
-// Orbit drag, direct 3D CPR sternum tap & 3D Stencil Scanner drag on viewport
+// Orbit drag, 2-finger pinch zoom, direct 3D CPR sternum tap & 3D Stencil Scanner drag
 container.addEventListener('pointerdown', (e) => {
   audio.ensureContext();
+  activePinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePinchPointers.size === 2) {
+    const pts = [...activePinchPointers.values()];
+    lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    isDraggingOrbit = false;
+    return;
+  }
   const rect = container.getBoundingClientRect();
-  if (activeTool === 'CPR' && camera && patientRig && rect.width > 0 && rect.height > 0) {
+  if ((activeTool === 'CPR' || sim._cprModeActive) && camera && patientRig && rect.width > 0 && rect.height > 0) {
     pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointerNDC, camera);
@@ -1483,8 +2221,29 @@ container.addEventListener('pointerdown', (e) => {
   }
   isDraggingOrbit = true; prevX = e.clientX; prevY = e.clientY;
 });
-window.addEventListener('pointerup', () => isDraggingOrbit = false);
+window.addEventListener('pointerup', (e) => {
+  activePinchPointers.delete(e.pointerId);
+  if (activePinchPointers.size < 2) lastPinchDist = null;
+  if (activePinchPointers.size === 0) isDraggingOrbit = false;
+});
+window.addEventListener('pointercancel', (e) => {
+  activePinchPointers.delete(e.pointerId);
+  if (activePinchPointers.size < 2) lastPinchDist = null;
+  isDraggingOrbit = false;
+});
 window.addEventListener('pointermove', (e) => {
+  if (activePinchPointers.has(e.pointerId)) {
+    activePinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  if (activePinchPointers.size === 2) {
+    const pts = [...activePinchPointers.values()];
+    const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    if (lastPinchDist !== null) {
+      targetFov = Math.max(24, Math.min(64, targetFov - (dist - lastPinchDist) * 0.08));
+    }
+    lastPinchDist = dist;
+    return;
+  }
   const rect = container.getBoundingClientRect();
   if (activeTool === 'Scanner' && rect.width > 0 && rect.height > 0) {
     const localX = e.clientX - rect.left;
@@ -1561,8 +2320,97 @@ if (btnFallbackReload) {
   });
 }
 
+window.icuResus = {
+  sim,
+  audio,
+  ecgBuf,
+  plethBuf,
+  getWriteIdx: () => writeIdx,
+  SAMPLES,
+  energyLevels,
+  getState: () => ({
+    energyIdx,
+    joules: energyLevels[energyIdx],
+    paddlesPlaced,
+    isCharging,
+    isCharged,
+    chargeProg,
+    camIdx: curCamIdx,
+    camLabel: camPresets[curCamIdx]?.label || 'View'
+  }),
+  startCharge: () => {
+    audio.ensureContext();
+    paddlesPlaced = true;
+    if (!isCharged) isCharging = true;
+    updateDefibUI();
+  },
+  cancelCharge: () => {
+    isCharging = false;
+    isCharged = false;
+    chargeProg = 0;
+    audio.setDefibCharge(false, 0);
+    updateDefibUI();
+  },
+  cycleEnergy: () => {
+    energyIdx = (energyIdx + 1) % energyLevels.length;
+    isCharging = false;
+    isCharged = false;
+    chargeProg = 0;
+    audio.setDefibCharge(false, 0);
+    updateDefibUI();
+    return energyLevels[energyIdx];
+  },
+  setEnergy: (j) => {
+    const idx = energyLevels.indexOf(Number(j));
+    if (idx >= 0) {
+      energyIdx = idx;
+      isCharging = false;
+      isCharged = false;
+      chargeProg = 0;
+      audio.setDefibCharge(false, 0);
+      updateDefibUI();
+    }
+  },
+  deliverShock: deliverDefibShock,
+  performCPRTap: () => {
+    audio.ensureContext();
+    return performCPRTap();
+  },
+  getCPRMeta: () => {
+    const bpmText = document.getElementById('cprBpmVal')?.textContent || '0';
+    const fbText = document.getElementById('cprFeedback')?.textContent || 'TAP 100–120 BPM';
+    const fbColor = document.getElementById('cprFeedback')?.style.color || '#00e5ff';
+    return { bpm: Number(bpmText) || 0, combo: cprCombo, feedback: fbText, color: fbColor };
+  },
+  setCPRMode: (on) => {
+    sim._cprModeActive = Boolean(on);
+  },
+  cycleCamera: () => {
+    const next = (curCamIdx + 1) % camPresets.length;
+    setCameraPreset(next);
+    showToast(`Camera: ${camPresets[next].label}`);
+    return next;
+  },
+  setCameraPreset,
+  selectTool,
+  showToast,
+  triggerHaptic,
+  openCasesModal: () => {
+    renderCaseModalList();
+    document.getElementById('caseModal')?.classList.remove('hidden');
+  },
+  restartCurrentCase: () => {
+    const idx = window.TraumaCases.indexOf(sim.activeCase);
+    loadCaseByIndex(idx >= 0 ? idx : 2);
+  },
+  getPatientRig: () => patientRig
+};
+
 start3DSceneSafely();
-loadCaseByIndex(0);
+// Default launch into Case 03 (Sudden Gym Collapse — VFib Cardiac Arrest) for live ACLS Resuscitation view
+loadCaseByIndex(2);
+syncPatientXRayVisualMode();
+applyScanModalityUI();
 
 let lastTime = performance.now();
 // Pre-allocated scratch vectors & frame-throttled caches (zero per-frame GC)
@@ -1571,6 +2419,8 @@ const _camBasePos = new THREE.Vector3();
 const _camOffset = new THREE.Vector3();
 const _camDesiredPos = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
+const _spotScanColor = new THREE.Color(0x9eeeff);
+const _spotNormalColor = new THREE.Color(0xf6fbff);
 const _paddleRWorld = new THREE.Vector3();
 const _paddleLWorld = new THREE.Vector3();
 const _paddleLDock = new THREE.Vector3(-1.54, 0.96, -0.58);
@@ -1591,7 +2441,7 @@ function animate(now) {
 
   // 2. Step defibrillator charge
   if (isCharging) {
-    chargeProg = Math.min(1, chargeProg + dt / 1.8);
+    chargeProg = Math.min(1, chargeProg + dt / 1.4);
     audio.setDefibCharge(true, chargeProg);
     if (chargeProg >= 1) { isCharging = false; isCharged = true; audio.setDefibCharge(false, 1); }
     updateDefibUI();
@@ -1700,8 +2550,12 @@ function animate(now) {
     _camBasePos.set(preset.pos[0], preset.pos[1], preset.pos[2]);
     _camOffset.copy(_camBasePos).sub(_camLook);
     if (isPortrait && curCamIdx === 0) {
-      _camOffset.multiplyScalar(1.24);
-      _camOffset.y += 0.18;
+      _camOffset.multiplyScalar(1.52);
+      _camOffset.x += 0.04;
+      _camOffset.y += 0.30;
+      _camLook.x += 0.14;
+      _camLook.y += 0.10;
+      _camLook.z -= 0.18;
     }
     _camOffset.applyAxisAngle(_yAxis, yawOff);
     _camOffset.y += pitchOff * 1.4;
@@ -1759,13 +2613,21 @@ function animate(now) {
       stripEmissiveBoost = 1.3 + pulse * 1.3;
     }
 
+    // Smoothly tune overhead surgical lamp for Scan mode clarity (cool dark-navy cyan contrast vs bright whitewash)
+    if (surgSpot) {
+      const targetSpotInt = scanModeActive ? 4.8 : 13.5;
+      surgSpot.intensity += (targetSpotInt - surgSpot.intensity) * (1 - Math.exp(-5 * dt));
+      surgSpot.color.lerp(scanModeActive ? _spotScanColor : _spotNormalColor, 1 - Math.exp(-5 * dt));
+    }
+
     curRimColor.lerp(targetRimColor, 1 - Math.exp(-7 * dt));
     curRimIntensity += (targetRimInt - curRimIntensity) * (1 - Math.exp(-10 * dt));
     emergencyRimLight.color.copy(curRimColor);
-    emergencyRimLight.intensity = curRimIntensity * 2.4; // WebGL physical point light scale
+    const rimScale = scanModeActive ? 0.55 : 2.4;
+    emergencyRimLight.intensity = curRimIntensity * rimScale;
     emergencyStripMat.color.copy(curRimColor);
     emergencyStripMat.emissive.copy(curRimColor);
-    emergencyStripMat.emissiveIntensity = stripEmissiveBoost;
+    emergencyStripMat.emissiveIntensity = scanModeActive ? Math.min(0.85, stripEmissiveBoost * 0.48) : stripEmissiveBoost;
 
     // Update Realistic 3D Patient Rig (SSS skin, cyanosis, pallor, sweat, pupils, breathing, beating heart, organs)
     updatePatientRig(patientRig, sim, dt, timeSec);
@@ -1782,6 +2644,20 @@ function animate(now) {
     leftPaddle.position.lerp(lTarget, 10 * dt);
     rightPaddle.position.lerp(rTarget, 10 * dt);
 
+    // Update adhesive Apex/Sternum pad cyan charge glow ring
+    if (patientRig && patientRig.defibPads) {
+      const targetOpacity = isCharged
+        ? 0.58 + Math.sin(timeSec * 14) * 0.28
+        : isCharging
+          ? 0.22 + chargeProg * 0.45
+          : 0.10;
+      const glowHex = isCharged ? 0xff4054 : 0x00e5ff;
+      patientRig.defibPads.sternumGlowMat.color.setHex(glowHex);
+      patientRig.defibPads.apexGlowMat.color.setHex(glowHex);
+      patientRig.defibPads.sternumGlowMat.opacity = targetOpacity;
+      patientRig.defibPads.apexGlowMat.opacity = targetOpacity;
+    }
+
     // Update all 7 Part 4 Visceral Medical VFX systems
     if (vfx) {
       vfx.update(sim, { paddlesPlaced, chargeProg, isCharged, activeTool, ambuBagMesh }, dt, timeSec, camera);
@@ -1790,6 +2666,10 @@ function animate(now) {
     // Monitor Bezel alarm glow
     const alarmGlow = sim.isCritical ? (Math.sin(timeSec * 10) * 0.5 + 0.5) : 0;
     bezelMat.emissive.setRGB(alarmGlow * 1.15, 0.02, 0.02);
+
+    // Update 3D-anchored organ callouts, live diagnostic card & procedural scan thumbnails
+    updateScanHUDAndCallouts();
+    updateScanThumbsAndPreview(now, timeSec);
 
     if (!composer || graphicsQuality === 'low') {
       renderer.render(scene, camera);

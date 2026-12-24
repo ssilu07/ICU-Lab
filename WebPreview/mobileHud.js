@@ -62,8 +62,21 @@
   document.getElementById('vitalTickerBar')?.addEventListener('click', toggleECG);
   document.getElementById('btnCloseECG')?.addEventListener('click', (e) => { e.stopPropagation(); closeAllDrawers(null); });
   document.getElementById('btnMobileMenu')?.addEventListener('click', toggleMenu);
+  document.getElementById('btnScanMenu')?.addEventListener('click', toggleMenu);
   document.getElementById('btnCloseMenu')?.addEventListener('click', () => closeAllDrawers(null));
   menuBackdrop?.addEventListener('click', () => closeAllDrawers(null));
+
+  // Scan mode Top Bar buttons (Camera cycle, Settings modal, Pause toggle)
+  document.getElementById('btnScanCamera')?.addEventListener('click', () => {
+    window.cycleCameraPreset?.();
+  });
+  document.getElementById('btnScanSettings')?.addEventListener('click', () => {
+    closeAllDrawers(null);
+    document.getElementById('btnOpenSettings')?.click();
+  });
+  document.getElementById('btnScanPause')?.addEventListener('click', () => {
+    window.toggleSimPause?.();
+  });
 
   ['btnCases', 'btnRestart', 'btnOpenSettings', 'btnOpenInfoPrivacy'].forEach((id) => {
     document.getElementById(id)?.addEventListener('click', () => closeAllDrawers(null));
@@ -86,7 +99,32 @@
       dockPanes.forEach((p) => {
         p.classList.toggle('active', p.id === `dockPane-${target}`);
       });
+      const isScan = target === 'scan';
+      document.body.classList.toggle('scan-mode-active', isScan);
+      window.setScanModeActive?.(isScan);
     });
+  });
+
+  // Scan mode 4-card thumbnail strip
+  document.querySelectorAll('.scan-thumb-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      const scanType = card.dataset.scan;
+      document.querySelectorAll('.scan-thumb-card').forEach((c) => {
+        const active = c === card;
+        c.classList.toggle('active', active);
+        c.setAttribute('aria-selected', String(active));
+      });
+      window.setScanModality?.(scanType);
+    });
+  });
+
+  document.getElementById('btnCloseModalityPreview')?.addEventListener('click', () => {
+    document.getElementById('scanModalityPreview')?.classList.add('hidden');
+  });
+
+  document.getElementById('ctSliceSlider')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value) / 100;
+    window.setCTSlicePosition?.(val);
   });
 
   // Wire Scan Tab quick buttons to existing app.js actions

@@ -302,50 +302,6 @@ export function createMedicalMaterialLibrary() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. PRE-INTEGRATED SUBSURFACE SCATTERING SKIN ENHANCEMENT (GLSL onBeforeCompile)
-// ---------------------------------------------------------------------------
-
-/**
- * Enhances a Three.js MeshPhysicalMaterial skin material with pre-integrated
- * warm reddish-amber wrap-diffuse subsurface scattering (wrap = 0.38) along
- * the shadow terminator, attenuated automatically during hypovolemic pallor
- * and hypoxic cyanosis. Keeps full PBR shadows, IBL, clearcoat sweat, and GLB export!
- */
-export function enhanceSkinMaterialWithSSS(skinMat) {
-  const sssUniforms = {
-    uSSSWrap: { value: 0.38 },
-    uSSSColor: { value: new THREE.Color(0xd93d24) },
-    uSSSStrength: { value: 0.42 }
-  };
-
-  skinMat.userData.sssUniforms = sssUniforms;
-  skinMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSSSWrap = sssUniforms.uSSSWrap;
-    shader.uniforms.uSSSColor = sssUniforms.uSSSColor;
-    shader.uniforms.uSSSStrength = sssUniforms.uSSSStrength;
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uSSSWrap;
-        uniform vec3 uSSSColor;
-        uniform float uSSSStrength;`
-      )
-      .replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
-        // Pre-Integrated Wrap-Diffuse Subsurface Scattering along shadow terminator
-        float sssLum = clamp(dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
-        float terminatorBand = smoothstep(0.02, 0.38, sssLum) * (1.0 - smoothstep(0.32, 0.85, sssLum));
-        reflectedLight.directDiffuse += uSSSColor * (terminatorBand * uSSSStrength * uSSSWrap * 1.45);`
-      );
-  };
-  skinMat.needsUpdate = true;
-  return sssUniforms;
-}
-
-// ---------------------------------------------------------------------------
 // 4. VOLUMETRIC OVERHEAD SURGICAL LAMP CONE SHADER (Zero Raymarching Cost)
 // ---------------------------------------------------------------------------
 
@@ -358,7 +314,7 @@ export function createVolumetricLampConeMaterial() {
     side: THREE.FrontSide,
     uniforms: {
       uColor: { value: new THREE.Color(0xf0f8ff) }, // 5600K pure clinical white
-      uIntensity: { value: 0.048 },
+      uIntensity: { value: 0.022 },
       uFresnelPower: { value: 2.2 }
     },
     vertexShader: `
@@ -539,13 +495,17 @@ export function createXRayInternalOrganMaterial({
   alertColor = 0xff241c,
   isPathology = 0.0,
   fresnelPower = 2.2,
-  stencilOnly = true
+  stencilOnly = true,
+  baseAlpha = 0.34,
+  additive = false,
+  depthTest = false
 } = {}) {
   const mat = new THREE.ShaderMaterial({
     name: 'Shader_XRayInternalAnatomy',
     transparent: true,
     depthWrite: false,
-    depthTest: false, // ZTest Always — shines through outer torso strictly inside stencil portal!
+    depthTest,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     side: THREE.FrontSide,
     stencilWrite: stencilOnly,
     stencilRef: 7,
@@ -555,11 +515,15 @@ export function createXRayInternalOrganMaterial({
     stencilZPass: THREE.KeepStencilOp,
     uniforms: {
       uTime: { value: 0 },
+      uOpacity: { value: 1.0 },
+      uBaseAlpha: { value: baseAlpha },
       uXRayColor: { value: new THREE.Color(xrayColor) },
       uCoreColor: { value: new THREE.Color(coreColor) },
       uAlertColor: { value: new THREE.Color(alertColor) },
       uIsPathology: { value: isPathology },
-      uFresnelPower: { value: fresnelPower }
+      uFresnelPower: { value: fresnelPower },
+      uSliceActive: { value: 0.0 },
+      uSliceX: { value: -0.15 }
     },
     vertexShader: `
       varying vec3 vNormalW;
@@ -575,11 +539,15 @@ export function createXRayInternalOrganMaterial({
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uOpacity;
+      uniform float uBaseAlpha;
       uniform vec3 uXRayColor;
       uniform vec3 uCoreColor;
       uniform vec3 uAlertColor;
       uniform float uIsPathology;
       uniform float uFresnelPower;
+      uniform float uSliceActive;
+      uniform float uSliceX;
       varying vec3 vNormalW;
       varying vec3 vViewDirW;
       varying vec3 vWorldPos;
@@ -589,17 +557,123 @@ export function createXRayInternalOrganMaterial({
         float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), uFresnelPower);
 
         // Scanline modulation across patient longitudinal axis
-        float scanline = 0.84 + 0.16 * sin(vWorldPos.x * 92.0 + uTime * 6.5);
+        float scanline = 0.86 + 0.14 * sin(vWorldPos.x * 110.0 + uTime * 5.2);
 
-        vec3 healthyCol = mix(uCoreColor, uXRayColor * 1.35, fresnel);
-        float pulse = 0.52 + 0.48 * sin(uTime * 6.2);
-        vec3 pathologyCol = mix(uAlertColor * 0.65, uAlertColor * (1.45 + pulse * 0.85), clamp(fresnel + 0.35, 0.0, 1.0));
+        // Subtle CT axial slice highlight band
+        float sliceBand = uSliceActive * exp(-pow((vWorldPos.x - uSliceX) / 0.032, 2.0));
 
-        vec3 finalRgb = mix(healthyCol, pathologyCol, uIsPathology) * scanline * (1.0 + fresnel * 0.65);
-        float alpha = clamp(0.32 + fresnel * 0.60 + uIsPathology * (0.28 + pulse * 0.18), 0.0, 0.96);
-        gl_FragColor = vec4(finalRgb, alpha);
+        vec3 healthyCol = mix(uCoreColor, uXRayColor * 1.05, fresnel);
+        float pulse = 0.52 + 0.48 * sin(uTime * 6.0);
+        vec3 pathologyCol = mix(uAlertColor * 0.58, uAlertColor * (1.02 + pulse * 0.28), clamp(fresnel + 0.28, 0.0, 1.0));
+
+        vec3 finalRgb = mix(healthyCol, pathologyCol, uIsPathology) * scanline * (0.86 + fresnel * 0.34);
+        finalRgb += vec3(0.0, 0.85, 0.98) * sliceBand * 0.72;
+        float alpha = clamp(uBaseAlpha + fresnel * 0.52 + uIsPathology * (0.18 + pulse * 0.12) + sliceBand * 0.28, 0.0, 0.94) * uOpacity;
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(clamp(finalRgb, 0.0, 0.98), alpha);
       }
     `
   });
   return mat;
+}
+
+/**
+ * Translucent Holographic Cyan Torso Shell Overlay (Fresnel + vertical scan sweep).
+ */
+export function createHoloTorsoShellMaterial() {
+  return new THREE.ShaderMaterial({
+    name: 'Shader_HoloTorsoShell',
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.0 },
+      uColor: { value: new THREE.Color(0x00e5ff) },
+      uSliceActive: { value: 0.0 },
+      uSliceX: { value: -0.15 }
+    },
+    vertexShader: `
+      varying vec3 vNormalW;
+      varying vec3 vViewDirW;
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDirW = normalize(cameraPosition - worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      uniform float uSliceActive;
+      uniform float uSliceX;
+      varying vec3 vNormalW;
+      varying vec3 vViewDirW;
+      varying vec3 vWorldPos;
+      void main() {
+        // Restrict holographic glow cleanly to chest + abdomen region
+        float torsoMask = smoothstep(-0.50, -0.36, vWorldPos.x) * (1.0 - smoothstep(0.16, 0.27, vWorldPos.x));
+        if (torsoMask < 0.01) discard;
+        vec3 n = normalize(vNormalW);
+        vec3 v = normalize(vViewDirW);
+        float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.1);
+        float grid = 0.5 + 0.5 * sin(vWorldPos.x * 95.0 - uTime * 2.8);
+        float fineLines = smoothstep(0.84, 0.98, grid) * 0.24;
+        float sweep = exp(-pow(fract(uTime * 0.26) - (vWorldPos.x + 0.52) / 0.80, 2.0) * 65.0) * 0.45;
+        float sliceBand = uSliceActive * exp(-pow((vWorldPos.x - uSliceX) / 0.024, 2.0)) * 0.9;
+
+        float intensity = (fresnel * 0.56 + fineLines * 0.65 + sweep * 0.55 + sliceBand * 0.65 + 0.03) * torsoMask;
+        float alpha = clamp(intensity * 0.28 * uOpacity, 0.0, 0.42);
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(uColor * (0.72 + sliceBand * 0.38), alpha);
+      }
+    `
+  });
+}
+
+/**
+ * Glowing Axial CT Scan Slice Ring Plane (displayed in CT Scan mode).
+ */
+export function createCTSlicePlaneMaterial() {
+  return new THREE.ShaderMaterial({
+    name: 'Shader_CTSlicePlane',
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.0 },
+      uColor: { value: new THREE.Color(0x00e5ff) }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p * vec2(1.0, 1.35));
+        float outerRing = smoothstep(0.04, 0.0, abs(r - 0.88));
+        float innerRing = smoothstep(0.03, 0.0, abs(r - 0.68)) * 0.45;
+        float fill = (1.0 - smoothstep(0.0, 0.92, r)) * 0.14;
+        float pulse = 0.85 + 0.15 * sin(uTime * 5.0);
+        float alpha = clamp((outerRing + innerRing + fill) * pulse * uOpacity, 0.0, 0.82);
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(uColor * 1.25, alpha);
+      }
+    `
+  });
 }
