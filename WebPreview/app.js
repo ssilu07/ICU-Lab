@@ -456,7 +456,11 @@ function init3DScene() {
     const rt = new THREE.WebGLRenderTarget(initW, initH, {
       type: THREE.HalfFloatType,
       stencilBuffer: true,
-      samples: 4
+      samples: 4,
+      // Later passes only read colour. Resolving multisampled depth/stencil every pass was the
+      // most expensive part of the frame on integrated GPUs; stencil still works inside the scene pass.
+      resolveDepthBuffer: false,
+      resolveStencilBuffer: false
     });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
