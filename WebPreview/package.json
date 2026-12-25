@@ -1,7 +1,7 @@
 {
   "name": "icu-lab-web-preview",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "ICU Lab — TraumaCraft 3D Medical Emergency Simulator (Vite + Three.js)",
   "scripts": {
