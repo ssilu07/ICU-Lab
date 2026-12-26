@@ -41,3 +41,6 @@ WebPreview/dist/
 *.keystore
 .env
 .env.*
+
+# Marketing video sources (large, not part of the app)
+PromoVideo/
