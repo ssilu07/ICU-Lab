@@ -11,6 +11,7 @@
  */
 
 import * as THREE from 'three';
+import { buildBloodPool, MATTRESS_TOP } from './injuries.js';
 
 function createSoftParticleTexture(innerColor, outerColor) {
   const size = 64;
@@ -28,36 +29,19 @@ function createSoftParticleTexture(innerColor, outerColor) {
   return tex;
 }
 
-function createBloodPoolTexture() {
-  const size = 256;
+/** Small round splash with a few satellite specks. */
+function createSplatTexture() {
   const c = document.createElement('canvas');
-  c.width = size; c.height = size;
+  c.width = c.height = 128;
   const ctx = c.getContext('2d');
-  const cx = size / 2;
-  ctx.clearRect(0, 0, size, size);
-
-  // Organic irregular puddle shape
-  ctx.save();
-  ctx.translate(cx, cx);
+  ctx.fillStyle = '#fff';
   ctx.beginPath();
-  const lobes = 24;
-  for (let i = 0; i <= lobes; i++) {
-    const a = (i / lobes) * Math.PI * 2;
-    const r = 92 + Math.sin(a * 3) * 11 + Math.cos(a * 5 + 1.2) * 7;
-    const x = Math.cos(a) * r;
-    const y = Math.sin(a) * r * 0.88;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  for (let i = 0; i <= 40; i++) {
+    const a = (i / 40) * Math.PI * 2, r = 34 + 4 * Math.sin(a * 5) + 3 * Math.sin(a * 9 + 1);
+    ctx.lineTo(60 + Math.cos(a) * r, 64 + Math.sin(a) * r);
   }
-  ctx.closePath();
-  const grad = ctx.createRadialGradient(-10, -8, 12, 0, 0, 112);
-  grad.addColorStop(0.0, 'rgba(62, 3, 6, 0.98)');
-  grad.addColorStop(0.68, 'rgba(108, 6, 10, 0.94)');
-  grad.addColorStop(0.92, 'rgba(130, 8, 12, 0.65)');
-  grad.addColorStop(1.0, 'rgba(90, 4, 6, 0.0)');
-  ctx.fillStyle = grad;
   ctx.fill();
-  ctx.restore();
-
+  [[108, 60, 5], [116, 74, 3], [100, 86, 3.5], [30, 24, 3], [104, 40, 2.5]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -101,7 +85,6 @@ export class MedicalVFXManager {
     this.audio = audio;
 
     // Shared procedural particle textures
-    this.bloodTex = createSoftParticleTexture('rgba(215,12,20,1)', 'rgba(120,4,8,0.85)');
     this.sparkTex = createSoftParticleTexture('rgba(255,255,255,1)', 'rgba(80,235,255,0.85)');
     this.smokeTex = createSoftParticleTexture('rgba(235,246,255,0.58)', 'rgba(190,220,240,0.22)');
     this.mistTex = createSoftParticleTexture('rgba(215,248,255,0.72)', 'rgba(110,220,255,0.24)');
@@ -135,19 +118,6 @@ export class MedicalVFXManager {
   // =========================================================================
   _initBleedingVFX() {
     const socket = this.rig.sockets.Socket_RightThigh_Bleed;
-
-    // 1A. Glossy 3D laceration wound decal (Roughness 0.08, wet specular sheen)
-    const woundMat = new THREE.MeshPhysicalMaterial({
-      color: 0x5c0408,
-      roughness: 0.08,
-      metalness: 0.04,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06
-    });
-    this.woundDecal = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.006, 18), woundMat);
-    this.woundDecal.scale.set(1.35, 1, 0.48);
-    this.woundDecal.position.set(0, 0.002, 0);
-    socket.add(this.woundDecal);
 
     // 1B. Detailed 3D Black Tourniquet Strap + Windlass Rod above laceration
     this.tourniquetGroup = new THREE.Group();
@@ -189,48 +159,43 @@ export class MedicalVFXManager {
     this.tourniquetTightness = 0;
     this.tourniquetLocked = false;
 
-    // 1C. Spreading glossy blood pool on operating table mattress beneath right thigh
-    const poolMat = new THREE.MeshPhysicalMaterial({
-      map: createBloodPoolTexture(),
-      transparent: true,
-      opacity: 0.96,
-      roughness: 0.08,
-      metalness: 0.05,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
-      depthWrite: false
-    });
-    this.bloodPool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poolMat);
-    this.bloodPool.rotation.x = -Math.PI / 2;
-    this.bloodPool.position.set(0.42, 0.942, 0.14);
-    this.bloodPool.scale.set(0.05, 0.05, 1);
-    this.bloodPool.visible = false;
-    this.scene.add(this.bloodPool);
+    // 1C. Blood on the thigh and mattress (flow driven by how much has been lost)
+    this.thighFlow = this.rig.thighBleed.uniforms;
+    this.pool = buildBloodPool();
+    this.scene.add(this.pool.mesh);
 
-    // 1D. Physically coupled parabolic blood droplet pool (96 particles, gravity -9.8 m/s^2)
-    this.maxBlood = 96;
-    this.bloodData = [];
-    const pos = new Float32Array(this.maxBlood * 3);
-    const col = new Float32Array(this.maxBlood * 3);
-    for (let i = 0; i < this.maxBlood; i++) {
-      this.bloodData.push({ active: false, life: 0, maxLife: 0.6, vx: 0, vy: 0, vz: 0, x: 0, y: -10, z: 0 });
-      pos[i * 3 + 1] = -10;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.bloodPoints = new THREE.Points(geo, new THREE.PointsMaterial({
-      size: 0.032,
-      map: this.bloodTex,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false
-    }));
-    this.bloodPoints.frustumCulled = false;
-    this.scene.add(this.bloodPoints);
-    this._oozeTimer = 0;
+    // 1D. Airborne drops: glossy beads stretched along their flight, gravity -9.8 m/s^2
+    const wet = (extra) => new THREE.MeshPhysicalMaterial({ color: 0x5a0306, roughness: 0.14, metalness: 0, envMapIntensity: 0.6, ...extra });
+    this.maxBlood = 150;
+    this.bloodData = Array.from({ length: this.maxBlood }, () => ({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), size: 0.003 }));
+    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), wet(), this.maxBlood);
+    this.drops.frustumCulled = false;
+    this.scene.add(this.drops);
+
+    // 1E. Splashes they leave on the mattress and floor
+    this.maxSplats = 90;
+    this.nextSplat = 0;
+    this.splats = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+      wet({ color: 0x3c0205, roughness: 0.42, specularIntensity: 0.15, map: createSplatTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), this.maxSplats);
+    this.splats.frustumCulled = false;
+    this.splats.renderOrder = 1;
+    this.scene.add(this.splats);
+
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._d = new THREE.Vector3();
+    this._up = new THREE.Vector3(0, 1, 0);
     this._woundWorld = new THREE.Vector3();
+    this._resetBlood();
+  }
+
+  _resetBlood() {
+    this.bloodSpilled = 0;
+    this.spurtTimer = 0; this.spurtPower = 0; this._emitAcc = 0;
+    this.dryness = 0;
+    this.nextSplat = 0;
+    this._m.makeScale(0, 0, 0);
+    this.bloodData.forEach((p, i) => { p.active = false; this.drops.setMatrixAt(i, this._m); });
+    for (let i = 0; i < this.maxSplats; i++) this.splats.setMatrixAt(i, this._m);
+    this.drops.instanceMatrix.needsUpdate = this.splats.instanceMatrix.needsUpdate = true;
   }
 
   setTourniquetTightness(val01) {
@@ -256,39 +221,86 @@ export class MedicalVFXManager {
     this.rig.sockets.Socket_RightThigh_Bleed.getWorldPosition(this._woundWorld);
     const bpFactor = Math.max(0.15, Math.min(1.2, sim.sys / 120));
     const rateFactor = Math.max(0.2, Math.min(1.2, sim.extBleed / 28));
-    const count = Math.round(6 + 14 * rateFactor * bpFactor);
-
-    this._emitBloodDroplets(count, 0.55 + 1.35 * bpFactor * (0.4 + 0.6 * rateFactor), false);
+    // Each beat opens a short jet that swells and dies away with the pressure wave
+    this.spurtTimer = 0.20;
+    this.spurtPower = bpFactor * (0.4 + 0.6 * rateFactor);
   }
 
-  _emitBloodDroplets(count, baseSpeed, isDarkOoze) {
-    this.rig.sockets.Socket_RightThigh_Bleed.getWorldPosition(this._woundWorld);
-    const colAttr = this.bloodPoints.geometry.attributes.color;
-    let spawned = 0;
-    for (let i = 0; i < this.maxBlood && spawned < count; i++) {
-      const p = this.bloodData[i];
-      if (p.active) continue;
-      p.active = true;
-      p.life = 0;
-      p.maxLife = isDarkOoze ? (0.45 + Math.random() * 0.25) : (0.38 + Math.random() * 0.34);
-      p.x = this._woundWorld.x + (Math.random() - 0.5) * 0.025;
-      p.y = this._woundWorld.y + 0.012;
-      p.z = this._woundWorld.z + (Math.random() - 0.5) * 0.018;
+  _emitDrop(speed, spread) {
+    const p = this.bloodData.find((d) => !d.active);
+    if (!p) return;
+    const rnd = () => Math.random() - 0.5;
+    p.active = true;
+    p.pos.copy(this._woundWorld);
+    p.pos.x += rnd() * 0.012; p.pos.y += 0.004; p.pos.z += rnd() * 0.006;
+    p.vel.set(0.16 * speed + rnd() * spread, 0.86 * speed + rnd() * spread * 0.6, 0.46 * speed + rnd() * spread);
+    p.size = 0.0012 + 0.0026 * Math.random() * Math.random();
+  }
 
-      const spd = baseSpeed * (0.72 + Math.random() * 0.56);
-      const angle = (Math.random() - 0.5) * 0.65;
-      p.vx = Math.sin(angle) * spd * 0.45 + (Math.random() - 0.5) * 0.25;
-      p.vy = spd * (isDarkOoze ? 0.35 : 0.92);
-      p.vz = 0.25 * spd + (Math.random() - 0.5) * 0.38;
+  _addSplat(p, y) {
+    const size = p.size * (2.6 + Math.random() * 2.2), run = Math.min(2.4, 1 + Math.hypot(p.vel.x, p.vel.z) * 0.6);
+    this._q.setFromAxisAngle(this._up, -Math.atan2(p.vel.z, p.vel.x));
+    this._d.set(p.pos.x, y + 0.0006 + (this.nextSplat % 9) * 0.00004, p.pos.z);
+    this.splats.setMatrixAt(this.nextSplat, this._m.compose(this._d, this._q, this._s.set(size * run, 1, size)));
+    this.splats.instanceMatrix.needsUpdate = true;
+    this.nextSplat = (this.nextSplat + 1) % this.maxSplats;
+  }
 
-      if (isDarkOoze) {
-        colAttr.setXYZ(i, 0.38, 0.02, 0.03);
-      } else {
-        colAttr.setXYZ(i, 0.88 + Math.random() * 0.12, 0.04, 0.06);
+  _updateBlood(sim, dt) {
+    const bleeding = sim.extBleed > 0.5 && !sim.isTourniquet;
+    const hidden = this.rig.xrayFade > 0.02;
+    const paused = sim.paused;
+    if (paused) dt = 0;
+
+    // Blood already lost before the player arrives, then whatever keeps flowing
+    if (sim.initialExtBleed > 0 && this.bloodSpilled === 0) this.bloodSpilled = 260;
+    if (sim.initialExtBleed <= 0) this.bloodSpilled = 0;
+    if (bleeding) this.bloodSpilled += sim.extBleed * dt;
+    this.dryness = Math.min(1, Math.max(0, this.dryness + (bleeding ? -dt * 0.5 : dt / 45)));
+    const ease = Math.min(1, dt * 2.5), spilled = this.bloodSpilled;
+    const target = [[this.thighFlow, Math.min(0.97, 0.30 + spilled / 900)], [this.pool.uniforms, Math.min(0.97, Math.sqrt(spilled / 2100))]];
+    target.forEach(([u, flow]) => {
+      u.uFlow.value = spilled > 0 ? u.uFlow.value + (flow - u.uFlow.value) * ease : 0;
+      u.uDry.value = this.dryness * 0.7;
+    });
+    this.rig.thighBleed.mesh.visible = this.pool.mesh.visible = spilled > 0 && !hidden;
+    this.drops.visible = this.splats.visible = !hidden;
+
+    // Emit
+    if (bleeding) {
+      this.rig.sockets.Socket_RightThigh_Bleed.getWorldPosition(this._woundWorld);
+      if (this.spurtTimer > 0) {
+        this.spurtTimer -= dt;
+        const wave = Math.sin(Math.max(0, this.spurtTimer / 0.20) * Math.PI);
+        this._emitAcc += dt * 190 * this.spurtPower;
+        while (this._emitAcc >= 1) { this._emitAcc -= 1; this._emitDrop((0.55 + 1.15 * this.spurtPower) * (0.55 + 0.45 * wave), 0.13); }
+      } else if (sim.isArrest || sim.sys < 20) {
+        this._emitAcc += dt * 5; // no pressure: slow dark ooze
+        if (this._emitAcc >= 1) { this._emitAcc = 0; this._emitDrop(0.16, 0.05); }
       }
-      spawned++;
     }
-    colAttr.needsUpdate = true;
+
+    // Integrate
+    let moved = false;
+    for (let i = 0; i < this.maxBlood; i++) {
+      const p = this.bloodData[i];
+      if (!p.active) continue;
+      moved = true;
+      p.vel.y -= 9.8 * dt;
+      p.pos.addScaledVector(p.vel, dt);
+      const overTable = Math.abs(p.pos.z) < 0.345 && Math.abs(p.pos.x) < 1.04;
+      const floor = overTable && p.pos.y > 0.80 ? MATTRESS_TOP : 0.012;
+      if (p.pos.y <= floor && p.vel.y < 0) {
+        p.active = false;
+        this._addSplat(p, floor);
+        this.drops.setMatrixAt(i, this._m.makeScale(0, 0, 0));
+        continue;
+      }
+      const v = p.vel.length();
+      this._q.setFromUnitVectors(this._up, this._d.copy(p.vel).divideScalar(Math.max(1e-4, v)));
+      this.drops.setMatrixAt(i, this._m.compose(p.pos, this._q, this._s.set(p.size, p.size * (1 + v * 1.1), p.size)));
+    }
+    if (moved) this.drops.instanceMatrix.needsUpdate = true;
   }
 
   // =========================================================================
@@ -819,8 +831,7 @@ export class MedicalVFXManager {
   resetAll() {
     this.setTourniquetTightness(0);
     this.tourniquetLocked = false;
-    this.bloodPool.visible = false;
-    this.bloodPool.scale.set(0.05, 0.05, 1);
+    this._resetBlood();
     this.arcTimer = 0;
     this.needleJetTimer = -1;
     this.syringeTimer = 99;
@@ -839,50 +850,7 @@ export class MedicalVFXManager {
   // =========================================================================
   update(sim, state, dt, timeSec, camera) {
     // --- 1. BleedingVFX Update ---
-    const hasWound = sim.extBleed > 0.1 || sim.isTourniquet;
-    this.woundDecal.visible = hasWound;
-
-    // Spreading blood pool beneath right thigh (0.05m -> 0.38m) proportional to 5000 - vol
-    const bloodLost = Math.max(0, 5000 - sim.vol);
-    const showPool = hasWound && bloodLost > 40;
-    this.bloodPool.visible = showPool;
-    if (showPool) {
-      const norm = Math.min(1, bloodLost / 2200);
-      const radius = 0.05 + (0.38 - 0.05) * Math.sqrt(norm);
-      const cur = this.bloodPool.scale.x;
-      const next = cur + (radius - cur) * Math.min(1, dt * 3.5);
-      this.bloodPool.scale.set(next, next * 0.88, 1);
-    }
-
-    // Medically accurate cardiac arrest dark ooze
-    if (sim.extBleed > 0.5 && !sim.isTourniquet && (sim.isArrest || sim.sys < 20)) {
-      this._oozeTimer += dt;
-      if (this._oozeTimer >= 0.32) {
-        this._oozeTimer = 0;
-        this._emitBloodDroplets(2, 0.18, true);
-      }
-    }
-
-    // Integrate blood droplet parabolic arcs (gravity = -9.8 m/s^2)
-    const bPos = this.bloodPoints.geometry.attributes.position.array;
-    for (let i = 0; i < this.maxBlood; i++) {
-      const p = this.bloodData[i];
-      if (!p.active) continue;
-      p.life += dt;
-      if (p.life >= p.maxLife || p.y < 0.935) {
-        p.active = false;
-        bPos[i * 3 + 1] = -10;
-        continue;
-      }
-      p.vy -= 9.8 * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      bPos[i * 3] = p.x;
-      bPos[i * 3 + 1] = p.y;
-      bPos[i * 3 + 2] = p.z;
-    }
-    this.bloodPoints.geometry.attributes.position.needsUpdate = true;
+    this._updateBlood(sim, dt);
 
     // --- 2. DefibVFX Update ---
     // Adhesive Apex/Sternum pads are permanently mounted on patientRig; hide legacy boxy gel overlay

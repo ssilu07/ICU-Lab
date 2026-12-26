@@ -308,6 +308,8 @@ class PhysiologySimulation {
     this.hypoxiaTimer = 0; this.hypovolemiaTimer = 0; this.relapseTimer = 0; this.asystoleConv = 0;
     this.elapsed = 0; this.stableHold = 0; this.mistakes = 0;
     this.initialExtBleed = 0;
+    this.cprCount = 0;     // compressions since the case began / last successful shock
+    this.noFail = false;   // learning run: injuries stay real, but the patient cannot die
   }
 
   loadCase(c) {
@@ -427,7 +429,7 @@ class PhysiologySimulation {
 
     // Blood volume
     const loss = (this.isTourniquet ? 0 : this.extBleed) + (this.isIntClamped ? 0 : this.intBleed);
-    this.vol = Math.max(1200, Math.min(6000, this.vol + (drugs.fluid - loss) * dt));
+    this.vol = Math.max(this.noFail ? 2900 : 1200, Math.min(6000, this.vol + (drugs.fluid - loss) * dt));
 
     // Respiration & SpO2
     this.manualVentBoost = Math.max(0, this.manualVentBoost - 0.45 * dt);
@@ -453,7 +455,7 @@ class PhysiologySimulation {
     this.timeSinceCPR += dt;
     if (this.timeSinceCPR > 1.35) this.cprQuality = this.moveTowards(this.cprQuality, 0, 1.5 * dt);
 
-    if (!this.isArrest) {
+    if (!this.isArrest && !this.noFail) {
       if (this.spo2 < 62) {
         this.hypoxiaTimer += dt;
         if (this.hypoxiaTimer > 12) {
@@ -480,7 +482,7 @@ class PhysiologySimulation {
           if (this.onToast) this.onToast('VFib RELAPSE! Administer Amiodarone 300mg to stabilize rhythm!');
         }
       }
-    } else if (this.rhythm === 'Asystole' && this.isCPRActive && drugs.epi > 0.3) {
+    } else if (this.isArrest && this.rhythm === 'Asystole' && this.isCPRActive && drugs.epi > 0.3) {
       let conv = 0.14 * this.cprQuality * Math.min(1.5, drugs.epi);
       if (this.spo2 > 75) conv *= 1.35;
       this.asystoleConv += conv * dt;
@@ -539,7 +541,7 @@ class PhysiologySimulation {
         if (this.spo2 < 70) decay += 0.6 + 2.4 * Math.min(1, (70 - this.spo2) / 35);
         if (this.map < 45) decay += 0.4 + 1.4 * Math.min(1, (45 - this.map) / 30);
       }
-      this.brainO2 = Math.max(0, this.brainO2 - decay * dt);
+      this.brainO2 = Math.max(this.noFail ? Math.min(45, this.brainO2) : 0, this.brainO2 - decay * dt);
       if (this.brainO2 <= 0 && this.activeCase && !this.activeCase.isSandbox) {
         this.outcome = 'Deceased';
         this.rhythm = 'Asystole'; this.hr = 0; this.sys = 0; this.dia = 0;
@@ -616,6 +618,7 @@ class PhysiologySimulation {
   applyCPR(quality) {
     const q = PhysiologySimulation.clampFinite(quality, 0, 1, 0);
     this.timeSinceCPR = 0;
+    this.cprCount++;
     this.cprQuality = this.cprQuality * 0.55 + q * 0.45;
     this.cprBoostBP = 35 + q * 36; // Raises NIBP to ~65/25 mmHg on quality compressions
     this.cprDepthVis = 1;
@@ -636,7 +639,7 @@ class PhysiologySimulation {
     if (this.rhythm === 'VFib' || this.rhythm === 'VTach') {
       const prob = (j >= 200 ? 1.0 : j >= 150 ? 0.85 : 0.55);
       if (prob >= 0.85 || Math.random() < prob) {
-        this.rhythm = 'NormalSinus'; this.hr = 88; this.relapseTimer = 0;
+        this.rhythm = 'NormalSinus'; this.hr = 88; this.relapseTimer = 0; this.cprCount = 0;
         return { ok: true, msg: `DEFIBRILLATION SUCCESS (${j}J): Sinus rhythm restored!` };
       }
       return { ok: false, msg: `Shock (${j}J) failed to convert — increase to 200J & continue CPR!` };

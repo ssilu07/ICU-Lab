@@ -222,14 +222,14 @@ export function buildScalpHair(headGeo, count) {
     g.x += (r() - 0.5) * 0.05; g.y += (r() - 0.5) * 0.05; g.z += (r() - 0.5) * 0.05;
     g.addScaledVector(n, -g.dot(n)).normalize();
     const edge = 0.45 + 0.55 * m, top = smooth(-0.03, 0.05, p.y) * smooth(-0.02, -0.07, p.x);
-    out.add(p.addScaledVector(n, -0.0006), n, g, (0.007 + 0.011 * top + 0.004 * r()) * edge, 0.0013, 0.30 + 0.32 * r(), 0.020 + 0.035 * r() * r());
+    out.add(p.addScaledVector(n, -0.0006), n, g, (0.007 + 0.011 * top + 0.004 * r()) * edge * edge, 0.00095, (0.16 + 0.30 * r()) * (0.45 + 0.55 * m), 0.020 + 0.035 * r() * r());
   }
   return out.geometry();
 }
 
 export function buildBrows(height) {
   const r = rng32(311), out = new Strands();
-  for (const s of [-1, 1]) for (let i = 0; i < 300; i++) {
+  for (const s of [-1, 1]) for (let i = 0; i < 520; i++) {
     const t = Math.pow(r(), 0.85), band = (r() - 0.5) * (0.0085 - 0.0055 * t);
     const x = -0.0205 - 0.0065 * Math.sin(Math.min(1, t / 0.68) * Math.PI * 0.5) + 0.0085 * Math.max(0, t - 0.68) / 0.32 + band, z = s * (0.0125 + 0.0385 * t);
     const h = (dx, dz) => height(x + HEAD_ORIGIN[0] + dx, z + dz) - HEAD_ORIGIN[1], e = 0.002, y = h(0, 0);
@@ -237,7 +237,7 @@ export function buildBrows(height) {
     const up = 1 - smooth(0.0, 0.35, t);
     const g = new THREE.Vector3(-0.35 - 1.1 * up + 0.55 * smooth(0.55, 1, t) - band * 60 + (r() - 0.5) * 0.35, 0, s * (1 - 0.55 * up));
     g.addScaledVector(n, -g.dot(n)).normalize();
-    out.add(new THREE.Vector3(x, y + 0.0003, z), n, g, 0.0052 + 0.0032 * r(), 0.00042, 0.16 + 0.12 * r(), 0.018 + 0.02 * r());
+    out.add(new THREE.Vector3(x, y + 0.0003, z), n, g, 0.0036 + 0.0030 * r(), 0.00030, 0.08 + 0.10 * r(), 0.018 + 0.02 * r());
   }
   return out.geometry();
 }
@@ -302,7 +302,7 @@ function createSkinTile() {
  */
 export function createSkinSystem(lipColor) {
   const u = {
-    uTile: { value: createSkinTile() }, uLip: { value: lipColor }, uSweat: { value: 0 },
+    uTile: { value: createSkinTile() }, uLip: { value: lipColor }, uSweat: { value: 0 }, uHives: { value: 0 },
     uSSSWrap: { value: 0.38 }, uSSSColor: { value: new THREE.Color(0xc23a22) }, uSSSStrength: { value: 0.38 }
   };
   const make = (name) => {
@@ -317,7 +317,7 @@ export function createSkinSystem(lipColor) {
           vMask = aMask; vAO = aAO; vRest = aRest; vRestN = normal;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D uTile; uniform vec3 uLip; uniform float uSweat;
+          uniform sampler2D uTile; uniform vec3 uLip; uniform float uSweat; uniform float uHives;
           uniform float uSSSWrap; uniform vec3 uSSSColor; uniform float uSSSStrength;
           uniform mat3 normalMatrix;
           varying vec4 vMask; varying float vAO; varying vec3 vRest; varying vec3 vRestN;
@@ -331,6 +331,13 @@ export function createSkinSystem(lipColor) {
           float blotch = dot(skW, vec3(texture2D(uTile, skQ.yz).a, texture2D(uTile, skQ.xz).a, texture2D(uTile, skQ.xy).a)) - 0.5;
           diffuseColor.rgb *= vec3(1.0) + blotch * vec3(0.16, 0.34, 0.36) + (skFine.a - 0.5) * vec3(0.10, 0.16, 0.16);
           diffuseColor.rgb *= mix(0.93, 1.02, clamp(skFine.b, 0.0, 1.0));
+          // urticaria: raised red welts with a paler centre
+          if (uHives > 0.01) {
+            vec3 hq = vRest * 8.7 + 0.13;
+            float hv = dot(skW, vec3(texture2D(uTile, hq.yz).a, texture2D(uTile, hq.xz).a, texture2D(uTile, hq.xy).a));
+            float welt = smoothstep(0.56 - 0.05 * uHives, 0.74 - 0.05 * uHives, hv);
+            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.98, 0.56, 0.54), vec3(1.03, 0.74, 0.70), smoothstep(0.74, 0.88, hv)), welt * 0.85 * uHives * (1.0 - vMask.z));
+          }
           // beard shadow: a blue-grey cast plus individual cut hairs
           vec3 skB = vRest * 61.0;
           float dots = dot(skW, vec3(texture2D(uTile, skB.yz).b, texture2D(uTile, skB.xz).b, texture2D(uTile, skB.xy).b));

@@ -333,7 +333,8 @@ const camPresets = [
   { pos: [-0.26, 1.82, 1.68], look: [-0.08, 1.06, -0.18], fov: 46, label: 'Resus Hero' },     // Heroic patient + pads + upper-right monitor + ER sign
   { pos: [-0.90, 1.54, 0.78], look: [-0.60, 1.06, 0.0], fov: 38, label: 'Head / Airway' },     // Head & Oxygen Mask close-up
   { pos: [-0.02, 1.86, 1.02], look: [-0.12, 1.04, 0.0], fov: 40, label: 'Chest / Pads' },      // Sternum CPR & Apex/Sternum pads
-  { pos: [0.68, 1.66, 0.22], look: [0.92, 1.60, -1.25], fov: 36, label: 'ICU Monitor' }        // Wall-mounted monitor zoom
+  { pos: [0.68, 1.66, 0.22], look: [0.92, 1.60, -1.25], fov: 36, label: 'ICU Monitor' },       // Wall-mounted monitor zoom
+  { pos: [0.56, 1.62, 0.88], look: [0.42, 1.03, 0.12], fov: 38, label: 'Leg Wound' }          // Femoral bleed & tourniquet
 ];
 let curCamIdx = 0;
 let yawOff = 0, pitchOff = 0, targetFov = 48;
@@ -1056,8 +1057,7 @@ window.setCTSlicePosition = (norm01) => {
 window.cycleCameraPreset = () => {
   const next = (curCamIdx + 1) % camPresets.length;
   setCameraPreset(next);
-  const names = ['Overview', 'Head / Airway', 'Chest / Thorax', 'ICU Monitor'];
-  showToast(`Camera: ${names[next]}`);
+  showToast(`Camera: ${camPresets[next].label}`);
 };
 
 window.toggleSimPause = () => {
@@ -1591,7 +1591,7 @@ function selectTool(tool) {
 
   ctxPanel.classList.remove('hidden');
   const map = {
-    Tourniquet: ['ctxTourniquet', 0],
+    Tourniquet: ['ctxTourniquet', 4],
     AmbuBag: ['ctxAirway', 1],
     Intubate: ['ctxAirway', 1],
     CPR: ['ctxCPR', 2],
@@ -1620,6 +1620,8 @@ function loadCaseByIndex(idx) {
     document.getElementById('proModal').classList.remove('hidden');
     return;
   }
+  if (activeTool) selectTool(activeTool); // close the previous case's procedure sheet
+  if (window._userPaused) window.toggleSimPause();
   sim.loadCase(c);
   paddlesPlaced = true; isCharging = false; isCharged = false; chargeProg = 0;
   audio.setDefibCharge(false, 0);
@@ -1636,6 +1638,7 @@ function loadCaseByIndex(idx) {
   document.getElementById('activeCaseTitle').textContent = `CASE 0${c.num}: ${c.title}`;
   document.getElementById('activeCaseSub').textContent = c.subtitle;
   document.getElementById('sandboxPanel').classList.toggle('hidden', !c.isSandbox);
+  document.body.classList.toggle('sandbox-case', !!c.isSandbox);
   document.getElementById('caseModal').classList.add('hidden');
   document.getElementById('debriefModal').classList.add('hidden');
   if (typeof updateScanHUDAndCallouts === 'function') {
@@ -1643,26 +1646,35 @@ function loadCaseByIndex(idx) {
   }
   syncPatientXRayVisualMode();
   updateDefibUI();
-  showToast(`CASE 0${c.num}: ${c.title} — ${c.subtitle}`);
+  if (localStorage.getItem('TraumaCraft_GuidedMode') === '0') showToast(`CASE 0${c.num}: ${c.title} — ${c.subtitle}`);
   window.dispatchEvent(new CustomEvent('icu-case-loaded', { detail: c }));
 }
 
+function getCompletedCases() {
+  try { return JSON.parse(localStorage.getItem('TraumaCraft_CompletedCases') || '[]'); } catch { return []; }
+}
+
 function renderCaseModalList() {
+  const done0 = getCompletedCases().filter((id) => id !== 'sandbox_physiology_lab').length;
   const modalSub = document.querySelector('#caseModal .modal-sub');
   if (modalSub) {
     modalSub.textContent = ENABLE_IN_APP_PAYWALL
       ? 'Cases 01–03 Free • Cases 04–05 & Sandbox Lab in Pro Surgeon Pass'
-      : 'All 5 Trauma Cases & Full Physiology Sandbox Lab Unlocked';
+      : `${done0} of 5 patients saved`;
   }
   const list = document.getElementById('caseListContainer');
   list.innerHTML = '';
+  const done = getCompletedCases();
+  const nextId = window.TraumaCases.find((c) => !c.isSandbox && !done.includes(c.id))?.id;
   window.TraumaCases.forEach((c, idx) => {
     const btn = document.createElement('button');
     btn.className = 'case-item';
     const locked = ENABLE_IN_APP_PAYWALL && c.isPro && !hasProPass;
-    const badgeClass = (!ENABLE_IN_APP_PAYWALL || !c.isPro) ? 'badge-free' : 'badge-pro';
+    const isDone = done.includes(c.id);
+    btn.classList.toggle('is-next', c.id === nextId);
+    const badgeClass = locked || (ENABLE_IN_APP_PAYWALL && c.isPro) ? 'badge-pro' : isDone ? 'badge-done' : c.id === nextId ? 'badge-next' : 'badge-free';
     const badgeText = !ENABLE_IN_APP_PAYWALL
-      ? 'UNLOCKED'
+      ? (isDone ? '✓ SAVED' : c.id === nextId ? (done.length ? '▶ NEXT' : '▶ START HERE') : 'OPEN')
       : (locked ? '🔒 PRO' : (c.isPro ? '★ PRO UNLOCKED' : 'FREE'));
     btn.innerHTML = `
       <div><strong>0${c.num}. ${c.title}</strong><small>${c.subtitle}</small></div>
@@ -2124,6 +2136,7 @@ function launchCelebrationConfetti() {
 let lastDebrief = null;
 sim.onCaseComplete = (rep) => {
   lastDebrief = rep;
+  window.dispatchEvent(new CustomEvent('icu-case-complete', { detail: { ...rep, id: sim.activeCase?.id } }));
   if (vfx) vfx.setEndState(rep.survived ? 'Stabilized' : 'Deceased');
   const card = document.querySelector('.debrief-card');
   if (card) {
@@ -2411,10 +2424,16 @@ window.icuResus = {
 };
 
 start3DSceneSafely();
-// Default launch into Case 03 (Sudden Gym Collapse — VFib Cardiac Arrest) for live ACLS Resuscitation view
-loadCaseByIndex(2);
+// Launch into the first case the player has not completed yet (Case 01 for a brand-new player)
+loadCaseByIndex(Math.max(0, window.TraumaCases.findIndex((c) => !c.isSandbox && !getCompletedCases().includes(c.id))));
 syncPatientXRayVisualMode();
 applyScanModalityUI();
+
+// Build the shaders of everything still hidden (scan organs, tools, blood) in the background while the
+// briefing is open, so the first tap on Scan or a tool does not freeze the screen
+setTimeout(() => {
+  if (renderer && scene && camera) renderer.compileAsync(scene, camera).catch(() => {});
+}, 400);
 
 let lastTime = performance.now();
 // Pre-allocated scratch vectors & frame-throttled caches (zero per-frame GC)
@@ -2436,7 +2455,7 @@ let _lastRhythmColor = '';
 
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
   lastTime = now;
   const timeSec = now / 1000;
 

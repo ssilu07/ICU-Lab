@@ -21,6 +21,7 @@ import {
   createHoloTorsoShellMaterial,
   createCTSlicePlaneMaterial
 } from './medicalShaders.js';
+import { buildInjuries, buildThighBleed } from './injuries.js';
 
 // ---------------------------------------------------------------------------
 // 1. PROCEDURAL CANVAS PBR TEXTURES (Zero external URLs / CORS safe)
@@ -582,7 +583,7 @@ export function buildPatientRig() {
   const headHeight = makeHeightField(headGeo);
 
   const isPhone = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const hair = new THREE.Mesh(buildScalpHair(headGeo, isPhone ? 5000 : 11000), strandMat);
+  const hair = new THREE.Mesh(buildScalpHair(headGeo, isPhone ? 8500 : 14000), strandMat);
   hair.name = 'Hair_Strands';
   hair.receiveShadow = true;
   headGroup.add(hair);
@@ -600,12 +601,18 @@ export function buildPatientRig() {
   }
   // Hemisphere whose rim is the lid margin; margin angle from straight-ahead = lidEdge - rotation.z
   const lidR = eyeR + 0.0009, lidEdge = 0.60;
+  const canthusMat = new THREE.MeshStandardMaterial({ color: 0x7e4037, roughness: 0.38, envMapIntensity: 0.5 });
   [-1, 1].forEach((side) => {
     const eyeSocket = new THREE.Group();
     eyeSocket.name = side < 0 ? 'leftEye' : 'rightEye';
     eyeSocket.position.set(eyeX, eyeY, side * eyeZ);
     headGroup.add(eyeSocket);
     eyeSocket.add(new THREE.Mesh(new THREE.SphereGeometry(eyeR, 40, 28), scleraMat));
+    // Moist pink tissue that fills the inner and outer corners behind the lids
+    const canthus = new THREE.Mesh(new THREE.SphereGeometry(eyeR * 0.93, 28, 18), canthusMat);
+    canthus.scale.set(0.90, 0.90, 1.15);
+    canthus.position.z = -side * 0.0083;
+    eyeSocket.add(canthus);
     eyeSocket.add(new THREE.Mesh(irisGeo, irisMat));
 
     // Pupil scale is animated: opioid 0.40x, arrest 2.05x
@@ -691,7 +698,7 @@ export function buildPatientRig() {
   // D. LEGS (skinned with the body) & SCULPTED FEET
   // =========================================================================
   const legs = { left: null, right: null };
-  let socketRightThighBleed = null;
+  let socketRightThighBleed = null, thighWound = null, armWound = null, thighBleed = null;
   [-1, 1].forEach((side) => {
     const o = [0.21, 0.100, side * 0.098];
     const legPivot = new THREE.Group();
@@ -708,7 +715,9 @@ export function buildPatientRig() {
       socketRightThighBleed = createSocket('Socket_RightThigh_Bleed', legPivot, a[0] - o[0], a[1] - o[1], a[2] - o[2]);
       const wound = new THREE.Mesh(buildWoundGeometry(a, bodyHeight, 0.040, 0.0105, 0.12, a), woundInnerMat);
       wound.name = 'RightThigh_ArterialWound_Decal';
-      socketRightThighBleed.add(wound);
+      thighWound = wound;
+      thighBleed = buildThighBleed(trunkMesh.geometry);
+      socketRightThighBleed.add(wound, thighBleed.mesh);
     }
     if (side < 0) legs.left = legPivot;
     else legs.right = legPivot;
@@ -870,7 +879,16 @@ export function buildPatientRig() {
     w.name = 'RightArm_MinorLaceration_Decal';
     w.position.set(a[0] - o.x, a[1] - o.y, a[2] - o.z);
     arms.right.add(w);
+    armWound = w;
   }
+
+  // 5. Case-specific skin injuries
+  const injuries = buildInjuries({
+    bodyGeo: trunkMesh.geometry, bodyHeight, headHeight, headGroup, thighWound, armWound,
+    armRight: arms.right, armOrigin: arms.right.position.toArray(),
+    legRight: legs.right, legOrigin: legs.right.position.toArray(),
+    attachChest: (mesh, a) => { mesh.position.copy(toThorax(a)); conform(mesh, a); thoraxRoot.add(mesh); return mesh; }
+  });
 
   // =========================================================================
   // F. INTERNAL 3D ANATOMY (Holographic X-Ray Cutaway + WebGL Stencil Ref 7 Portal)
@@ -1153,6 +1171,8 @@ export function buildPatientRig() {
       apexGlowMat,
       cables: defibLeadCables
     },
+    injuries,
+    thighBleed,
     cprHandsGroup,
     carotidPulseMeshes: [],
     eyes,
@@ -1326,6 +1346,10 @@ export function updatePatientRig(rig, sim, dt, timeSec) {
     rig.materials.ctSlice.uniforms.uTime.value = timeSec;
     rig.materials.ctSlice.uniforms.uOpacity.value = rig.ctSliceActive ? rig.xrayFade : 0.0;
   }
+
+  rig.injuries.update(sim, rig.xrayFade > 0.02);
+  // Allergic hives spread over the skin while the reaction is active
+  rig.materials.sssUniforms.forEach((u) => { u.uHives.value += (Math.min(1, sim.anaphylaxis * 1.15) - u.uHives.value) * Math.min(1, dt * 2.5); });
 
   if (rig.spo2LedMat) {
     rig.spo2LedMat.emissiveIntensity = sim.isArrest ? 0.5 : (1.5 + 0.9 * Math.sin(timeSec * (sim.hr / 10)));

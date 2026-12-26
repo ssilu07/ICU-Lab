@@ -108,11 +108,8 @@
   }
 
   btnPause?.addEventListener('click', () => {
-    const sim = window.icuResus?.sim;
-    if (!sim) return;
-    sim.paused = !sim.paused;
+    window.toggleSimPause?.();
     syncPauseIcon();
-    window.icuResus?.showToast(sim.paused ? 'Simulation Paused' : 'Simulation Resumed');
   });
 
   // -------------------------------------------------------------------------
@@ -141,6 +138,11 @@
     });
   }
 
+  window.setWorkspaceMode = setWorkspaceMode;
+  // Only the cardiac-arrest case opens in the defibrillator workspace; every other case needs the tool tray.
+  const modeForCase = (c) => (c?.id === 'case_03_vfib' ? 'resus' : 'tools');
+
+  document.getElementById('btnResusTools')?.addEventListener('click', () => setWorkspaceMode('tools'));
   document.getElementById('btnMenuModeResus')?.addEventListener('click', () => setWorkspaceMode('resus'));
   document.getElementById('btnMenuModeScan')?.addEventListener('click', () => setWorkspaceMode('scan'));
   document.getElementById('btnMenuModeTools')?.addEventListener('click', () => setWorkspaceMode('tools'));
@@ -492,12 +494,13 @@
   });
 
   // Reset dose counters on new case load
-  window.addEventListener('icu-case-loaded', () => {
+  window.addEventListener('icu-case-loaded', (e) => {
     amioDoseCount = 0;
     if (amioDoseBadge) { amioDoseBadge.textContent = '0'; amioDoseBadge.classList.add('hidden'); }
     if (epiDoseBadge) { epiDoseBadge.textContent = '0'; epiDoseBadge.classList.add('hidden'); epiDoseBadge.classList.remove('is-danger'); }
     setAclsDrawerOpen(false);
     setRTab('defib');
+    setWorkspaceMode(modeForCase(e.detail));
     syncPauseIcon();
   });
 
@@ -567,7 +570,7 @@
   function tickResusUI(now) {
     requestAnimationFrame(tickResusUI);
     if (!document.body.classList.contains('resus-mode-active')) return;
-    const dt = Math.min(0.05, (now - lastRafTs) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - lastRafTs) / 1000));
     lastRafTs = now;
 
     const api = window.icuResus;
@@ -659,6 +662,7 @@
   }
 
   // Initial sync & kick off loop
+  setWorkspaceMode(modeForCase(window.icuSim?.activeCase));
   syncRhythmCanvasSize();
   requestAnimationFrame(tickResusUI);
 })();

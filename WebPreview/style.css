@@ -1640,46 +1640,6 @@ body.full-window-mode .desktop-frame-controls {
   background: linear-gradient(135deg, rgba(7, 30, 24, 0.92), rgba(10, 42, 34, 0.88));
 }
 
-/* Case 01 Game-Style Dotted Walkthrough Spotlight & Bouncing Pointer Badge */
-.coach-dotted-target {
-  outline: 2.5px dashed #00f5a0 !important;
-  outline-offset: 3px !important;
-  box-shadow: 0 0 0 4px rgba(0, 245, 160, 0.18), 0 0 18px rgba(0, 245, 160, 0.45) !important;
-  animation: coachDottedPulse 1.05s ease-in-out infinite !important;
-}
-
-@keyframes coachDottedPulse {
-  0%, 100% {
-    outline-color: #00f5a0;
-    box-shadow: 0 0 0 3px rgba(0, 245, 160, 0.16), 0 0 14px rgba(0, 245, 160, 0.35);
-  }
-  50% {
-    outline-color: #6effd0;
-    box-shadow: 0 0 0 6px rgba(0, 245, 160, 0.28), 0 0 24px rgba(0, 245, 160, 0.65);
-  }
-}
-
-.coach-pointer-badge {
-  position: absolute;
-  z-index: 40;
-  pointer-events: none;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #00f5a0, #00d9f5);
-  color: #04131c;
-  font-family: var(--font-display, sans-serif);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.2px;
-  white-space: nowrap;
-  box-shadow: 0 6px 18px rgba(0, 245, 160, 0.45);
-  animation: coachPointerBounce 0.95s ease-in-out infinite;
-}
-
-@keyframes coachPointerBounce {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-5px); }
-}
 .coach-top-row {
   display: flex;
   align-items: center;
@@ -1731,21 +1691,6 @@ body.full-window-mode .desktop-frame-controls {
   font-size: 10.5px;
   color: #9ed2ec;
   line-height: 1.32;
-}
-
-/* Spotlight pulse for guided target buttons */
-@keyframes coachPulseRing {
-  0%, 100% {
-    box-shadow: 0 0 0 2px rgba(0, 217, 245, 0.9), 0 0 14px rgba(0, 217, 245, 0.55);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(16, 229, 146, 0.95), 0 0 22px rgba(16, 229, 146, 0.8);
-  }
-}
-.coach-pulse {
-  animation: coachPulseRing 1.25s infinite ease-in-out !important;
-  position: relative;
-  z-index: 2;
 }
 
 /* Mission Briefing & Pocket Guide Modals */
@@ -2273,7 +2218,6 @@ body.scan-mode-active .scan-modality-preview:not(.hidden) { display: flex; }
 /* Keep center hero unobstructed in Scan mode */
 body.scan-mode-active #topVitalsStrip,
 body.scan-mode-active #coachBar,
-body.scan-mode-active #coachPointerBadge,
 body.scan-mode-active .mobile-cam-pills,
 body.scan-mode-active #dockPane-scan,
 body.scan-mode-active #activeDrugsMeter {
@@ -2945,8 +2889,6 @@ body.resus-mode-active .resus-bottom-dock { display: grid; }
 
 /* Hide competing mode chrome in Resuscitation mode so 3D bay hero stays unobstructed */
 body.resus-mode-active #topVitalsStrip,
-body.resus-mode-active #coachBar,
-body.resus-mode-active #coachPointerBadge,
 body.resus-mode-active .mobile-cam-pills,
 body.resus-mode-active #bottomActionDock,
 body.resus-mode-active #contextPanel,
@@ -3781,3 +3723,129 @@ body.resus-mode-active .acls-alert {
     transition: none !important;
   }
 }
+
+/* ============================================================================
+   ANIMATED TUTORIAL HAND
+   ============================================================================ */
+.coach-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+}
+.coach-ring {
+  position: absolute;
+  border-radius: 16px;
+  border: 2.5px solid #00f5a0;
+  box-shadow: 0 0 18px rgba(0, 245, 160, 0.6);
+  animation: coachRing 1.2s ease-in-out infinite;
+}
+.coach-layer.dimmed .coach-ring { box-shadow: 0 0 0 9999px rgba(2, 8, 16, 0.42), 0 0 18px rgba(0, 245, 160, 0.6); }
+@keyframes coachRing { 50% { border-color: #baffea; } }
+
+.coach-tip {
+  position: absolute;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: #00f5a0;
+  color: #04131c;
+  font-family: var(--font-display, sans-serif);
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.coach-tip::after {
+  content: '';
+  position: absolute;
+  top: calc(100% - 1px);
+  left: var(--arrow, 50%);
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-bottom: 0;
+  border-top-color: #00f5a0;
+}
+
+/* left/top is the exact point the fingertip presses */
+.coach-hand { position: absolute; width: 0; height: 0; }
+.coach-hand-img {
+  position: absolute;
+  left: -20px;
+  top: -4px;
+  width: 54px;
+  transform-origin: 24px 6px;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.55));
+}
+.coach-hand-img svg { display: block; width: 54px; height: auto; }
+.coach-ripple {
+  position: absolute;
+  left: -24px;
+  top: -24px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  opacity: 0;
+}
+
+.coach-hand[data-gesture='tap'] .coach-hand-img { animation: chTap 1.5s ease-in-out infinite; }
+.coach-hand[data-gesture='tap'] .coach-ripple { animation: chRipple 1.5s ease-out infinite; }
+.coach-hand[data-gesture='repeat'] .coach-hand-img { animation: chTap 0.85s ease-in-out infinite; }
+.coach-hand[data-gesture='repeat'] .coach-ripple { animation: chRipple 0.85s ease-out infinite; }
+/* 110 compressions per minute */
+.coach-hand[data-gesture='rhythm'] .coach-hand-img { animation: chTap 0.545s ease-in-out infinite; }
+.coach-hand[data-gesture='rhythm'] .coach-ripple { animation: chRipple 0.545s ease-out infinite; }
+.coach-hand[data-gesture='drag'] .coach-hand-img { animation: chDrag 2.4s ease-in-out infinite; }
+
+@keyframes chTap {
+  0%, 100% { transform: translate(12px, 16px) rotate(-14deg) scale(1.08); }
+  42%, 55% { transform: translate(0, 0) rotate(-14deg) scale(0.92); }
+}
+@keyframes chRipple {
+  0%, 42% { transform: scale(0.25); opacity: 0; }
+  48% { opacity: 0.95; }
+  92%, 100% { transform: scale(1.25); opacity: 0; }
+}
+@keyframes chDrag {
+  0% { transform: translate(10px, 14px) rotate(-14deg) scale(1.08); opacity: 0; }
+  14% { transform: translate(0, 0) rotate(-14deg) scale(0.92); opacity: 1; }
+  74% { transform: translate(var(--drag, 200px), 0) rotate(-14deg) scale(0.92); opacity: 1; }
+  88%, 100% { transform: translate(calc(var(--drag, 200px) + 8px), 14px) rotate(-14deg) scale(1.08); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coach-ring { animation: none; }
+}
+
+/* Coach bar is also shown in the defibrillator workspace, below its top bar */
+.coach-bar { z-index: 41; }
+body.resus-mode-active #coachBar:not(.hidden) { display: block !important; top: calc(var(--safe-top) + 60px); }
+.coach-action-text { font-size: 13px; }
+.coach-why-text { font-size: 11.5px; }
+
+/* Messages sit under the coach bar instead of on top of the current step */
+body.coach-visible:not(.scan-mode-active) .toast-banner { top: calc(var(--safe-top) + 190px); }
+body.coach-visible.resus-mode-active .toast-banner { top: calc(var(--safe-top) + 146px); }
+
+/* Learners only see emergency triggers in the sandbox */
+body:not(.sandbox-case) .dock-tab[data-tab='lab'] { display: none; }
+body:not(.sandbox-case) .dock-tabs { grid-template-columns: repeat(3, 1fr); }
+
+/* Case list progress */
+.case-item.is-next { border-color: rgba(0, 245, 160, 0.7); box-shadow: 0 0 16px rgba(0, 245, 160, 0.22); }
+.badge-next, .badge-done {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.badge-next { background: #00f5a0; color: #04131c; }
+.badge-done { background: rgba(0, 217, 245, 0.16); color: #9feeff; }
+
+/* After a loss, trying again is the main action */
+.debrief-card.loss-glow #btnRetryCase { order: -1; }
+.debrief-card.loss-glow #btnNextCase { display: none; }

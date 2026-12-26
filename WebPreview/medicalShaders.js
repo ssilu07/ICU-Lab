@@ -351,56 +351,62 @@ export function createVolumetricLampConeMaterial() {
 // ---------------------------------------------------------------------------
 
 export function createArterialBloodWoundMaterial() {
+  // Open laceration in cross-section (uv.y = across, uv.x = along):
+  // torn reddened skin -> pale fat -> muscle fibres -> blood welling in the depth
   return new THREE.ShaderMaterial({
     name: 'Shader_ArterialBloodWound',
+    transparent: true,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
     uniforms: {
       uTime: { value: 0 },
-      uBaseColor: { value: new THREE.Color(0x6b050b) },
-      uEdgeSSSColor: { value: new THREE.Color(0xa80a12) },
       uLightDir: { value: new THREE.Vector3(0.0, 1.0, 0.08).normalize() },
       uPulseRate: { value: 2.5 }
     },
     vertexShader: `
-      varying vec3 vNormalW;
-      varying vec3 vViewDirW;
-      varying vec3 vWorldPos;
+      varying vec3 vNormalW; varying vec3 vViewDirW; varying vec2 vUvW;
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        vWorldPos = worldPos.xyz;
         vNormalW = normalize(mat3(modelMatrix) * normal);
         vViewDirW = normalize(cameraPosition - worldPos.xyz);
+        vUvW = uv;
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
     `,
     fragmentShader: `
-      uniform float uTime;
-      uniform vec3 uBaseColor;
-      uniform vec3 uEdgeSSSColor;
-      uniform vec3 uLightDir;
-      uniform float uPulseRate;
-      varying vec3 vNormalW;
-      varying vec3 vViewDirW;
-      varying vec3 vWorldPos;
+      uniform float uTime; uniform vec3 uLightDir; uniform float uPulseRate;
+      varying vec3 vNormalW; varying vec3 vViewDirW; varying vec2 vUvW;
+      float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y);
+      }
       void main() {
-        vec3 n = normalize(vNormalW);
-        vec3 v = normalize(vViewDirW);
-        vec3 l = normalize(uLightDir);
+        vec3 n = normalize(vNormalW), v = normalize(vViewDirW), l = normalize(uLightDir);
+        float rag = n2(vec2(vUvW.x * 26.0, vUvW.y * 5.0));
+        float across = abs(vUvW.y * 2.0 - 1.0) + (rag - 0.5) * 0.24;
+        float tips = smoothstep(0.0, 0.10, min(vUvW.x, 1.0 - vUvW.x));
+        float pulse = 0.5 + 0.5 * sin(uTime * uPulseRate);
+
+        float fibre = n2(vec2(vUvW.x * 9.0, vUvW.y * 46.0));
+        vec3 skinEdge = vec3(0.36, 0.085, 0.060);
+        vec3 fat = vec3(0.44, 0.200, 0.085) * (0.75 + 0.5 * n2(vUvW * vec2(70.0, 26.0)));
+        vec3 muscle = mix(vec3(0.115, 0.007, 0.007), vec3(0.240, 0.022, 0.016), fibre);
+        vec3 blood = vec3(0.045, 0.0012, 0.0016);
+
+        vec3 col = mix(muscle, fat, smoothstep(0.58, 0.68, across) * 0.75);
+        col = mix(col, skinEdge, smoothstep(0.78, 0.90, across));
+        float well = (1.0 - smoothstep(0.30 + 0.16 * pulse, 0.46 + 0.16 * pulse, across)) * tips;
+        col = mix(col, blood, well);
+
         float ndotl = clamp(dot(n, l), 0.0, 1.0);
-        float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.6);
-        float pulse = 0.5 + 0.5 * sin(uTime * uPulseRate + vWorldPos.x * 32.0);
-
-        // Deep venous/arterial crimson base with subsurface red edge
-        vec3 col = mix(uBaseColor, uEdgeSSSColor, clamp(fresnel * 0.85 + pulse * 0.22, 0.0, 1.0));
-        col *= (0.32 + ndotl * 0.85);
-
-        // Sharp wet sheen (Roughness 0.08) gleaming under overhead surgical lamp
+        col *= 0.55 + ndotl * 1.15;
         vec3 h = normalize(l + v);
-        float wetSpec = pow(clamp(dot(n, h), 0.0, 1.0), 160.0) * (1.25 + pulse * 0.35);
-        float broadSheen = pow(clamp(dot(n, h), 0.0, 1.0), 24.0) * 0.22;
-        col += vec3(1.0, 0.92, 0.92) * wetSpec + uEdgeSSSColor * broadSheen;
-        col += vec3(0.45, 0.08, 0.10) * fresnel * 0.55;
+        float nh = clamp(dot(normalize(n + vec3(fibre - 0.5, 0.0, rag - 0.5) * 0.35 * (1.0 - well)), h), 0.0, 1.0);
+        col += vec3(1.0, 0.94, 0.92) * (pow(nh, 140.0) * 0.55 * well + pow(nh, 40.0) * 0.10);
 
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, (1.0 - smoothstep(0.90, 1.05, across)) * smoothstep(0.0, 0.04, min(vUvW.x, 1.0 - vUvW.x)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `
   });

@@ -180,3 +180,36 @@ test('Clamping and NaN safety under extreme inputs', () => {
   stepSeconds(sim, 2, 0.1);
   assertAllVitalsFiniteAndInRange(sim);
 });
+
+const playableCases = TraumaCases.filter((c) => !c.isSandbox);
+
+test('Learning run (noFail): an untouched patient never dies, but is never cured either', () => {
+  for (const c of playableCases) {
+    const sim = createSim();
+    sim.loadCase(c);
+    sim.noFail = true;
+    stepSeconds(sim, 300);
+    assert.notEqual(sim.outcome, 'Deceased', `${c.id} died during a learning run`);
+    assert.notEqual(sim.outcome, 'Stabilized', `${c.id} was won without any treatment`);
+    assert.ok(sim.brainO2 > 0, `${c.id} brainO2 hit zero`);
+    assertAllVitalsFiniteAndInRange(sim);
+  }
+});
+
+test('Normal run: leaving the cardiac-arrest patient untouched is still fatal', () => {
+  const sim = createSim();
+  sim.loadCase(TraumaCases.find((c) => c.id === 'case_03_vfib'));
+  assert.equal(sim.noFail, false);
+  stepSeconds(sim, 60);
+  assert.equal(sim.outcome, 'Deceased');
+});
+
+test('cprCount counts compressions and restarts with each case', () => {
+  const sim = createSim();
+  const c = TraumaCases.find((x) => x.id === 'case_03_vfib');
+  sim.loadCase(c);
+  for (let i = 0; i < 5; i++) sim.applyCPR(110);
+  assert.equal(sim.cprCount, 5);
+  sim.loadCase(c);
+  assert.equal(sim.cprCount, 0);
+});

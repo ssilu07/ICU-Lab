@@ -7,6 +7,44 @@
  *  4. Guided Mode (Fresher) <-> Pro Mode toggle
  */
 (function () {
+  const CPR_GOAL = 12;
+  const hasDrug = (sim, type) => sim.activeDrugs.some((d) => d.type === type);
+
+  /** What to do in any cardiac arrest: a round of CPR first, then shock (VF/VT) or epinephrine + CPR (flatline). */
+  function arrestHint(sim) {
+    const pumpsLeft = Math.max(0, CPR_GOAL - sim.cprCount);
+    if (sim.rhythm === 'Asystole') {
+      if (!hasDrug(sim, 'Epinephrine')) {
+        return {
+          step: 'FLATLINE', action: 'Give Epinephrine now. Never shock a flatline!',
+          why: 'Why: There is no electricity to reset. Only CPR + Epinephrine can restart the heart.',
+          tab: 'meds', drug: 'Epinephrine'
+        };
+      }
+      return {
+        step: 'FLATLINE', action: 'Keep pumping the chest until the heart restarts',
+        why: 'Why: CPR carries the Epinephrine to the heart and oxygen to the brain.',
+        tab: 'tools', tool: 'CPR', subBtn: 'btnCompress'
+      };
+    }
+    if (sim.rhythm === 'VFib' && pumpsLeft > 0) {
+      return {
+        step: 'STEP 1/3', action: `Pump the chest in rhythm: ${Math.min(CPR_GOAL, sim.cprCount)}/${CPR_GOAL}`,
+        why: 'Why: The heart is not pumping. Your hands push blood to the brain until you can shock.',
+        tab: 'tools', tool: 'CPR', subBtn: 'btnCompress'
+      };
+    }
+    const defib = window.getDefibState?.() || {};
+    const why = 'Why: A 200 J shock stops the chaotic rhythm so a normal beat can return.';
+    if (defib.isCharging) return { step: 'STEP 2/3', action: 'Charging… stand clear', why, wait: true };
+    const sub = !defib.paddlesPlaced ? 'btnDefibPaddles' : defib.isCharged ? 'btnDefibShock' : 'btnDefibCharge';
+    return {
+      step: 'STEP 2/3',
+      action: defib.isCharged ? 'Ready! Press SHOCK now' : 'Charge the defibrillator to 200 J',
+      why, tab: 'tools', tool: 'Defib', subBtn: sub
+    };
+  }
+
   const CASE_GUIDES = {
     case_01_motorcycle: {
       story:
@@ -19,57 +57,42 @@
       evaluate(sim) {
         if (sim.extBleed > 0.5) {
           return {
-            walkthrough: true,
             step: 'STEP 1/3',
             action: 'Tap Tools → Tourniquet & drag slider to 100%',
             why: 'Why: Arterial leg bleed is draining blood volume & crashing BP.',
             tab: 'tools',
-            tabTip: '👇 Tap Tools',
             tool: 'Tourniquet',
-            toolTip: '👇 Tap Tourniquet',
-            subBtn: 'tourniquetSlider',
-            subTip: '👇 Drag to 100%'
+            subBtn: 'tourniquetSlider'
           };
         }
         if (sim.pneumo > 0.1) {
           return {
-            walkthrough: true,
             step: 'STEP 2/3',
             action: 'Tap Tools → Needle → Insert 14G Chest Needle',
             why: 'Why: Trapped chest air (Tension Pneumothorax) is crushing the lung & dropping SpO2.',
             tab: 'tools',
-            tabTip: '👇 Tap Tools',
             tool: 'Needle',
-            toolTip: '👇 Tap Needle',
-            subBtn: 'btnInsertNeedle',
-            subTip: '👇 Tap to Insert'
+            subBtn: 'btnInsertNeedle'
           };
         }
         if (sim.sys < 95 || sim.vol < 4100) {
           const needBlood = sim.vol < 3800;
           return {
-            walkthrough: true,
             step: 'STEP 3/3',
             action: 'Tap Meds → IV Saline (or Blood O-) to raise BP',
             why: 'Why: Bleeding stopped! Now refill lost circulation so BP reaches >95 mmHg.',
             tab: 'meds',
-            tabTip: '👇 Tap Meds',
-            drug: needBlood ? 'BloodTransfusion' : 'IVSaline',
-            drugTip: needBlood ? '👇 Tap Blood O-' : '👇 Tap IV Saline'
+            drug: needBlood ? 'BloodTransfusion' : 'IVSaline'
           };
         }
         if (sim.spo2 < 92) {
           return {
-            walkthrough: true,
             step: 'BONUS',
             action: 'Tap Tools → Ambu-Bag → Squeeze Ambu to boost SpO2',
             why: 'Why: Gives extra oxygen breaths while lungs recover.',
             tab: 'tools',
-            tabTip: '👇 Tap Tools',
             tool: 'AmbuBag',
-            toolTip: '👇 Tap Ambu-Bag',
-            subBtn: 'btnSqueezeAmbu',
-            subTip: '👇 Tap Squeeze Ambu'
+            subBtn: 'btnSqueezeAmbu'
           };
         }
         return {
@@ -83,10 +106,10 @@
 
     case_02_anaphylaxis: {
       story:
-        '22-year-old ate peanuts and went into severe allergic shock (Anaphylaxis). Her throat is swelling shut (low SpO2) and her blood vessels widened suddenly, crashing Blood Pressure to 65/40.',
+        '22-year-old man ate peanuts and went into severe allergic shock (Anaphylaxis). Hives are spreading over his chest, his throat is swelling shut (low SpO2) and his blood vessels widened suddenly, crashing Blood Pressure to 65/40.',
       steps: [
         '<strong>Open Airway & Boost BP:</strong> Open <b>💉 Meds → 💉 Epinephrine</b> (1st-line lifesaver for anaphylaxis!).',
-        '<strong>Help Her Breathe:</strong> Open <b>🧰 Tools → 💨 Ambu-Bag</b> (squeeze) or <b>🩺 Intubate</b> if SpO2 stays low.',
+        '<strong>Help Him Breathe:</strong> Open <b>🧰 Tools → 💨 Ambu-Bag</b> (squeeze) or <b>🩺 Intubate</b> if SpO2 stays low.',
         '<strong>Block Allergy & Refill BP:</strong> Give <b>💉 Meds → 🛡️ H1 Blocker</b> + <b>💧 IV Saline</b>.'
       ],
       evaluate(sim) {
@@ -106,7 +129,8 @@
             action: 'Tap Tools → Ambu-Bag (or Intubate) to push Oxygen',
             why: 'Why: Airway swelling lowered SpO2 — manual breaths restore Brain O2 fast.',
             tab: 'tools',
-            tool: 'AmbuBag'
+            tool: 'AmbuBag',
+            subBtn: 'btnSqueezeAmbu'
           };
         }
         if (sim.anaphylaxis > 0.25 && !sim.activeDrugs.some((d) => d.type === 'Antihistamine')) {
@@ -140,44 +164,16 @@
       story:
         '44-year-old collapsed at the gym. Heart is quivering chaotically (VFib Cardiac Arrest) — ZERO pulse, ZERO blood reaching the brain! You must pump blood manually AND reset the heart with a shock.',
       steps: [
-        '<strong>Keep Brain Alive:</strong> Open <b>🧰 Tools → ❤️ CPR</b> and tap <b>PUMP CHEST</b> at 100–120 BPM (follow the pulsing ring).',
-        '<strong>Reset Heart Rhythm:</strong> Open <b>🧰 Tools → ⚡ Defib</b> → <b>1. PADS</b> → <b>3. CHARGE</b> → <b>⚡ SHOCK</b>.',
-        '<strong>Prevent Relapse:</strong> Open <b>💉 Meds → 💊 Amiodarone</b> after shock to keep rhythm stable.'
+        '<strong>Keep Brain Alive:</strong> Tap <b>CPR</b> and pump the chest at 100–120 BPM (follow the hand and the pulsing ring).',
+        '<strong>Reset Heart Rhythm:</strong> Tap <b>Defibrillate</b> → tap the <b>charge bar</b> → press <b>⚡ SHOCK</b> when it says READY.',
+        '<strong>Prevent Relapse:</strong> Tap <b>Amiodarone</b> after the shock to keep the rhythm stable.'
       ],
       evaluate(sim) {
-        if (sim.isArrest || sim.rhythm === 'VTach') {
-          if (!sim.isCPRActive && sim.brainO2 < 78) {
-            return {
-              step: 'STEP 1/3',
-              action: 'Tap Tools → CPR & pump at 100–120 BPM!',
-              why: 'Why: Brain O2 is dropping! CPR pumps blood to the brain until you shock.',
-              tab: 'tools',
-              tool: 'CPR'
-            };
-          }
-          const defib = window.getDefibState ? window.getDefibState() : { paddlesPlaced: false, isCharged: false };
-          let subBtn = 'btnDefibPaddles';
-          let act = 'Tap Tools → Defib → 1. PADS → 3. CHARGE → ⚡ SHOCK';
-          if (defib.paddlesPlaced && !defib.isCharged) {
-            subBtn = 'btnDefibCharge';
-            act = 'Defib: Tap 3. CHARGE to 200J!';
-          } else if (defib.paddlesPlaced && defib.isCharged) {
-            subBtn = 'btnDefibShock';
-            act = 'Defib READY: Tap ⚡ SHOCK now!';
-          }
-          return {
-            step: 'STEP 2/3',
-            action: act,
-            why: 'Why: VFib is a shockable rhythm — a 200J shock resets chaotic heart electricity.',
-            tab: 'tools',
-            tool: 'Defib',
-            subBtn
-          };
-        }
+        if (sim.isArrest || sim.rhythm === 'VTach') return arrestHint(sim);
         if (sim.instab > 0.25 && !sim.activeDrugs.some((d) => d.type === 'Amiodarone')) {
           return {
             step: 'STEP 3/3',
-            action: 'Tap Meds → Amiodarone (300mg) to stabilize rhythm',
+            action: 'Give Amiodarone (300mg) to stabilize rhythm',
             why: 'Why: Prevents the heart from slipping back into VFib arrest.',
             tab: 'meds',
             drug: 'Amiodarone'
@@ -210,31 +206,14 @@
             drug: 'Naloxone'
           };
         }
-        if (sim.rhythm === 'Asystole') {
-          if (!sim.activeDrugs.some((d) => d.type === 'Epinephrine')) {
-            return {
-              step: 'ALERT',
-              action: 'Flatline! Give Meds → Epinephrine (NO Shock!)',
-              why: 'Why: Asystole is non-shockable — only CPR + Epinephrine can restart it.',
-              tab: 'meds',
-              drug: 'Epinephrine'
-            };
-          }
-          return {
-            step: 'ALERT',
-            action: 'Flatline! Tap Tools → CPR & pump 100–120 BPM!',
-            why: 'Why: CPR + Epinephrine together restart a flatlined heart.',
-            tab: 'tools',
-            tool: 'CPR'
-          };
-        }
         if (sim.spo2 < 90) {
           return {
             step: 'STEP 2/3',
             action: 'Tap Tools → Ambu-Bag & squeeze to raise SpO2 > 92%',
             why: 'Why: Delivers oxygen directly into the lungs while Naloxone kicks in.',
             tab: 'tools',
-            tool: 'AmbuBag'
+            tool: 'AmbuBag',
+            subBtn: 'btnSqueezeAmbu'
           };
         }
         if (sim.hr < 50 && !sim.activeDrugs.some((d) => d.type === 'Atropine')) {
@@ -259,7 +238,7 @@
       story:
         '38-year-old fell 20 feet. No blood is visible outside, yet BP is crashing and Heart Rate is dangerously slow (38 BPM). You must scan inside the abdomen to find hidden internal bleeding!',
       steps: [
-        '<strong>Find Hidden Bleed:</strong> Open <b>🩻 Scan → 🩻 FAST Scan</b> and drag across the patient’s abdomen.',
+        '<strong>Find Hidden Bleed:</strong> Open <b>Scan</b> and tap <b>FAST</b> to look inside the abdomen.',
         '<strong>Stop Internal Bleed:</strong> Open <b>🧰 Tools → ✂️ Clamp</b> and apply Surgical Clamp.',
         '<strong>Fix Slow HR & Blood Loss:</strong> Give <b>💉 Meds → 🧪 Atropine</b> (raises HR) + <b>🩸 Blood O-</b> (restores BP).'
       ],
@@ -267,10 +246,10 @@
         if (!sim.hasUSDiag) {
           return {
             step: 'STEP 1/4',
-            action: 'Tap Scan → FAST Scan & drag over abdomen!',
+            action: 'Tap Scan → FAST to look inside the abdomen',
             why: 'Why: No external wound is visible — ultrasound finds the ruptured spleen.',
             tab: 'scan',
-            tool: 'Scanner'
+            scan: 'fast'
           };
         }
         if (sim.intBleed > 0.5) {
@@ -279,7 +258,8 @@
             action: 'Tap Tools → Clamp → Apply Surgical Clamp',
             why: 'Why: Seals internal splenic bleeding before blood volume runs dry.',
             tab: 'tools',
-            tool: 'Clamp'
+            tool: 'Clamp',
+            subBtn: 'btnApplyClamp'
           };
         }
         if (sim.hr < 55 && !sim.activeDrugs.some((d) => d.type === 'Atropine')) {
@@ -364,7 +344,7 @@
         title: '✂️ Surgical Clamp + 🩻 FAST Scan',
         tag: 'INTERNAL BLEED',
         when: 'If BP & blood volume drop with NO visible wound, use FAST Scan over abdomen first, then Surgical Clamp.',
-        how: 'Scan tab → FAST Scan (drag over belly) → Tools tab → Clamp.'
+        how: 'Scan tab → FAST → Tools tab → Clamp.'
       }
     ],
     meds: [
@@ -433,9 +413,9 @@
     ]
   };
 
-  let guidedMode = true;
+  let guidedMode = localStorage.getItem('TraumaCraft_GuidedMode') !== '0';
+  window.isGuidedMode = () => guidedMode;
   let activeGuideTab = 'tools';
-  let lastSpotlightKey = '';
 
   const coachBar = document.getElementById('coachBar');
   const coachStepBadge = document.getElementById('coachStepBadge');
@@ -447,156 +427,173 @@
   const briefingModal = document.getElementById('briefingModal');
   const fieldGuideModal = document.getElementById('fieldGuideModal');
 
+  const PAUSING_MODALS = ['briefingModal', 'fieldGuideModal', 'disclaimerModal', 'settingsModal', 'infoPrivacyModal', 'caseModal', 'proModal'];
   function syncPausedState() {
     const sim = window.icuSim;
     if (!sim) return;
-    const modalIds = ['briefingModal', 'fieldGuideModal', 'disclaimerModal', 'settingsModal', 'infoPrivacyModal'];
+    const modalIds = PAUSING_MODALS;
     const modalOpen = modalIds.some((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains('hidden');
     });
-    sim.paused = modalOpen || Boolean(window._userPaused);
+    const menu = document.getElementById('appMenuDrawer');
+    const menuOpen = !!menu && !menu.classList.contains('collapsed');
+    sim.paused = modalOpen || menuOpen || Boolean(window._userPaused);
   }
   window.syncModalPausedState = syncPausedState;
+  // Any panel that hides the patient stops the clock, however it was opened or closed
+  const pauseObserver = new MutationObserver(syncPausedState);
+  [...PAUSING_MODALS, 'appMenuDrawer'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) pauseObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
 
-  let lastWalkthroughTarget = null;
-  let pointerBadgeEl = null;
+  // -------------------------------------------------------------------------
+  // LEARNING RUN: with the coach on, a case cannot be lost until it has been completed once
+  // -------------------------------------------------------------------------
+  const DONE_KEY = 'TraumaCraft_CompletedCases';
+  function completedCases() {
+    try { return JSON.parse(localStorage.getItem(DONE_KEY) || '[]'); } catch { return []; }
+  }
+  function syncLearningRun() {
+    const sim = window.icuSim;
+    if (sim?.activeCase) sim.noFail = guidedMode && !sim.activeCase.isSandbox && !completedCases().includes(sim.activeCase.id);
+  }
+  window.addEventListener('icu-case-complete', (e) => {
+    const { survived, id } = e.detail;
+    const done = completedCases();
+    if (survived && id && !done.includes(id)) localStorage.setItem(DONE_KEY, JSON.stringify([...done, id]));
+  });
 
-  function ensurePointerBadge() {
-    if (pointerBadgeEl) return pointerBadgeEl;
-    const viewport = document.getElementById('phoneViewport');
-    if (!viewport) return null;
-    pointerBadgeEl = document.createElement('div');
-    pointerBadgeEl.id = 'coachPointerBadge';
-    pointerBadgeEl.className = 'coach-pointer-badge hidden';
-    viewport.appendChild(pointerBadgeEl);
-    return pointerBadgeEl;
+  /** Fluids take a few seconds to work: say so instead of asking for dose after dose. */
+  function fluidWait(sim, hint) {
+    const isFluid = hint.drug === 'IVSaline' || hint.drug === 'BloodTransfusion';
+    const running = isFluid && sim.activeDrugs.some((d) => (d.type === 'IVSaline' || d.type === 'BloodTransfusion') && d.elapsed < 6);
+    return running ? { ...hint, wait: true, action: 'Fluid is running in. Watch the BP rise…' } : hint;
   }
 
-  function hidePointerBadge() {
-    if (pointerBadgeEl) pointerBadgeEl.classList.add('hidden');
-  }
+  // -------------------------------------------------------------------------
+  // ANIMATED TUTORIAL HAND (tap / repeated tap / CPR rhythm / slider drag)
+  // -------------------------------------------------------------------------
+  const HAND_SVG = `
+    <svg viewBox="0 0 64 88" width="64" height="88" aria-hidden="true">
+      <defs>
+        <linearGradient id="chGlove" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e3f4ff"/><stop offset="1" stop-color="#a9d3ee"/>
+        </linearGradient>
+      </defs>
+      <path d="M17 66 L50 64 L52 84 Q34 90 17 85 Z" fill="#12a7c9" stroke="#06344a" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M24 3c-4 0-7 3-7 7v30l-4-5c-3-4-8-4-10-1-2 2-1 5 0 8l10 17c3 6 8 10 15 10h9c10 0 17-7 17-17V35c0-4-3-6-6-6-2 0-4 1-5 2 0-4-3-6-6-6-2 0-4 1-5 2-1-3-3-5-6-5-1 0-2 0-2 .6V10c0-4-3-7-7-7z"
+        fill="url(#chGlove)" stroke="#06344a" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M32 27v13M43 31v10M17 40v7" fill="none" stroke="#7fb4d3" stroke-width="2" stroke-linecap="round"/>
+      <path d="M20.500 9.500c0-2 1.500-3.500 3.500-3.500" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  const layer = document.createElement('div');
+  layer.id = 'coachLayer';
+  layer.className = 'coach-layer hidden';
+  layer.setAttribute('aria-hidden', 'true');
+  layer.innerHTML = `
+    <div class="coach-ring"></div>
+    <div class="coach-tip"></div>
+    <div class="coach-hand"><span class="coach-ripple"></span><div class="coach-hand-img">${HAND_SVG}</div></div>`;
+  document.getElementById('phoneViewport')?.appendChild(layer);
+  const ringEl = layer.querySelector('.coach-ring');
+  const tipEl = layer.querySelector('.coach-tip');
+  const handEl = layer.querySelector('.coach-hand');
+  let lastTarget = null, lastCx = NaN, lastCy = NaN;
 
-  function isElementVisible(el) {
-    if (!el) return false;
-    let cur = el;
-    while (cur && cur !== document.body) {
-      if (cur.classList && cur.classList.contains('hidden')) return false;
-      cur = cur.parentElement;
+  const byId = (id) => document.getElementById(id);
+  const isShown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const labelOf = (el) => (el.querySelector('.t-lbl, .s-name, .dock-tab-lbl, .rdt-lbl, .stc-label')?.textContent || el.textContent)
+    .replace(/[^\p{L}\p{N}\s.()\-&+]/gu, '').replace(/\s+/g, ' ').trim();
+
+  const GESTURES = {
+    tourniquetSlider: ['drag', 'Press and slide to 100%'],
+    btnCompress: ['rhythm', 'Tap in rhythm with the hand'],
+    btnResusCompress: ['rhythm', 'Tap in rhythm with the hand'],
+    btnSqueezeAmbu: ['repeat', 'Tap again and again to give breaths'],
+    resusChargeArea: ['tap', 'Tap here to charge'],
+    btnResusShock: ['tap', 'Press SHOCK'],
+    btnDefibShock: ['tap', 'Press SHOCK']
+  };
+
+  /** The one control to press next for this hint in whatever workspace is open. nav = only opens something. */
+  function resolveTarget(hint) {
+    if (!hint || hint.done || hint.wait) return null;
+    const nav = (el) => (isShown(el) ? { el, nav: true } : null);
+    const act = (el) => (isShown(el) ? { el, nav: false } : null);
+
+    if (document.body.classList.contains('resus-mode-active')) {
+      const tab = (name) => document.querySelector(`.resus-dock-tab[data-rtab="${name}"]`);
+      if (hint.tool === 'CPR') return act(byId('btnResusCompress')) || nav(tab('cpr'));
+      if (hint.tool === 'Defib') return act(byId(hint.subBtn === 'btnDefibShock' ? 'btnResusShock' : 'resusChargeArea')) || nav(tab('defib'));
+      if (hint.drug === 'Epinephrine') return act(tab('epi'));
+      if (hint.drug === 'Amiodarone') return act(tab('amio'));
+      return nav(byId('btnResusTools'));
     }
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  }
-
-  function positionPointerBadge(targetEl, tipText) {
-    const badge = ensurePointerBadge();
-    const viewport = document.getElementById('phoneViewport');
-    if (!badge || !viewport || !targetEl) return;
-
-    const vr = viewport.getBoundingClientRect();
-    const tr = targetEl.getBoundingClientRect();
-    const centerX = tr.left + tr.width * 0.5;
-    if (tr.width <= 0 || tr.height <= 0 || centerX < vr.left + 8 || centerX > vr.right - 8) {
-      badge.classList.add('hidden');
-      return;
-    }
-
-    badge.textContent = tipText || '👇 Tap here';
-    badge.classList.remove('hidden');
-
-    const bw = badge.offsetWidth || 120;
-    const bh = badge.offsetHeight || 28;
-    let left = tr.left - vr.left + tr.width * 0.5 - bw * 0.5;
-    left = Math.max(8, Math.min(vr.width - bw - 8, left));
-    let top = tr.top - vr.top - bh - 10;
-    if (top < 8) top = tr.bottom - vr.top + 8;
-
-    badge.style.left = `${Math.round(left)}px`;
-    badge.style.top = `${Math.round(top)}px`;
+    const tabBtn = document.querySelector(`.dock-tab[data-tab="${hint.tab}"]`);
+    if (tabBtn && !tabBtn.classList.contains('active')) return nav(tabBtn);
+    if (hint.scan) return act(document.querySelector(`.scan-thumb-card[data-scan="${hint.scan}"]`));
+    if (hint.tool) return act(byId(hint.subBtn)) || nav(document.querySelector(`.tool-btn[data-tool="${hint.tool}"]`));
+    if (hint.drug) return act(document.querySelector(`.drug-btn[data-drug="${hint.drug}"]`));
+    return null;
   }
 
   function clearSpotlight() {
-    document.querySelectorAll('.coach-pulse').forEach((el) => el.classList.remove('coach-pulse'));
-    document.querySelectorAll('.coach-dotted-target').forEach((el) => el.classList.remove('coach-dotted-target'));
-    hidePointerBadge();
+    layer.classList.add('hidden');
+    lastTarget = null;
   }
+
+  const PANELS = '.context-panel, .bottom-action-dock, .resus-defib-panel, .resus-cpr-panel, .resus-rhythm-strip, .resus-bottom-dock, .scan-thumb-strip';
 
   function applySpotlight(hint) {
-    clearSpotlight();
-    if (!guidedMode || !hint || hint.done) {
-      lastWalkthroughTarget = null;
-      return;
+    const covered = [...document.querySelectorAll('.modal-backdrop, .menu-backdrop')].some((m) => !m.classList.contains('hidden'));
+    const target = guidedMode && !covered ? resolveTarget(hint) : null;
+    if (!target) { clearSpotlight(); return; }
+
+    const { el } = target;
+    if (el !== lastTarget) {
+      lastTarget = el;
+      if (el.closest('.dock-pane')) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
+    const vr = byId('phoneViewport').getBoundingClientRect(), r = el.getBoundingClientRect();
+    const cx = r.left - vr.left + r.width / 2, cy = r.top - vr.top + r.height / 2;
+    // Never point while the button is still sliding: the finger would rest on its neighbour (a different drug!)
+    const moving = Math.abs(cx - lastCx) > 1.5 || Math.abs(cy - lastCy) > 1.5;
+    lastCx = cx; lastCy = cy;
+    if (moving || cx < 0 || cx > vr.width) { layer.classList.add('hidden'); return; }
 
-    // Case 01 Interactive Dotted Walkthrough: highlights the exact single next control
-    if (hint.walkthrough) {
-      const hasOpenModal = Array.from(document.querySelectorAll('.modal-backdrop'))
-        .some((m) => !m.classList.contains('hidden'));
-      if (hasOpenModal) {
-        hidePointerBadge();
-        return;
-      }
+    const [gesture, tip] = GESTURES[el.id] || ['tap', `${target.nav ? 'Tap' : 'Give'} ${labelOf(el)}`];
+    layer.classList.remove('hidden');
+    layer.classList.toggle('dimmed', !!window.icuSim?.noFail && gesture === 'tap');
+    if (handEl.dataset.gesture !== gesture) handEl.dataset.gesture = gesture;
 
-      let target = null;
-      let tip = '👇 Tap here';
+    const pad = 5;
+    ringEl.style.cssText = `left:${r.left - vr.left - pad}px;top:${r.top - vr.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px`;
 
-      const tabBtn = hint.tab ? document.querySelector(`.dock-tab[data-tab="${hint.tab}"]`) : null;
-      const subEl = hint.subBtn ? document.getElementById(hint.subBtn) : null;
-
-      if (tabBtn && !tabBtn.classList.contains('active')) {
-        target = tabBtn;
-        tip = hint.tabTip || '👇 Tap tab';
-      } else if (subEl && isElementVisible(subEl)) {
-        target = subEl;
-        tip = hint.subTip || '👇 Tap here';
-      } else if (hint.tool) {
-        target = document.querySelector(`.tool-btn[data-tool="${hint.tool}"]`);
-        tip = hint.toolTip || '👇 Select tool';
-      } else if (hint.drug) {
-        target = document.querySelector(`.drug-btn[data-drug="${hint.drug}"]`);
-        tip = hint.drugTip || '👇 Give med';
-      }
-
-      if (target) {
-        if (target !== lastWalkthroughTarget) {
-          lastWalkthroughTarget = target;
-          if (target.closest('.dock-pane')) {
-            target.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-          }
-        }
-        target.classList.add('coach-dotted-target');
-        positionPointerBadge(target, tip);
-      } else {
-        lastWalkthroughTarget = null;
-      }
-      return;
+    if (gesture === 'drag') {
+      const from = r.left - vr.left + 10 + (r.width - 20) * (Number(el.value) / 100);
+      handEl.style.left = `${from}px`;
+      handEl.style.setProperty('--drag', `${Math.max(0, r.right - vr.left - 10 - from)}px`);
+    } else {
+      handEl.style.left = `${cx + r.width * 0.24}px`; // right of centre, so the button's label stays readable
     }
+    // Keep the button's own name readable: the fingertip lands in the lower part of tall buttons
+    handEl.style.top = `${gesture === 'drag' ? cy : Math.min(vr.height - 40, cy + r.height * 0.12)}px`;
 
-    lastWalkthroughTarget = null;
-
-    if (hint.tab) {
-      const tabBtn = document.querySelector(`.dock-tab[data-tab="${hint.tab}"]`);
-      if (tabBtn && !tabBtn.classList.contains('active')) {
-        tabBtn.classList.add('coach-pulse');
-      }
+    // The tip floats above every open panel, so it never covers a control
+    tipEl.textContent = target.nav || GESTURES[el.id] || hint.drug ? tip : `Tap ${labelOf(el)}`;
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    let top;
+    if (cy < vr.height * 0.3) top = r.bottom - vr.top + 74;
+    else {
+      const tops = [...document.querySelectorAll(PANELS)].filter(isShown).map((p) => p.getBoundingClientRect().top - vr.top);
+      top = Math.min(r.top - vr.top, ...tops) - h - 14;
     }
-    if (hint.tool) {
-      const toolBtn = document.querySelector(`.tool-btn[data-tool="${hint.tool}"]`);
-      if (toolBtn) toolBtn.classList.add('coach-pulse');
-    }
-    if (hint.drug) {
-      const drugBtn = document.querySelector(`.drug-btn[data-drug="${hint.drug}"]`);
-      if (drugBtn) drugBtn.classList.add('coach-pulse');
-    }
-    if (hint.subBtn) {
-      const subEl = document.getElementById(hint.subBtn);
-      if (subEl) subEl.classList.add('coach-pulse');
-    }
-  }
-
-  function switchDockTab(tabName) {
-    const tabBtn = document.querySelector(`.dock-tab[data-tab="${tabName}"]`);
-    if (tabBtn) tabBtn.click();
+    const left = Math.max(8, Math.min(vr.width - w - 8, cx - w / 2));
+    tipEl.style.left = `${left}px`;
+    tipEl.style.top = `${top}px`;
+    tipEl.style.setProperty('--arrow', `${Math.max(16, Math.min(w - 16, cx - left))}px`);
   }
 
   function updateGuidedUI() {
@@ -610,7 +607,9 @@
     }
     if (chkGuidedMode) chkGuidedMode.checked = guidedMode;
     if (coachBar) coachBar.classList.toggle('hidden', !guidedMode);
-    if (!guidedMode) clearSpotlight();
+    if (!guidedMode) { clearSpotlight(); document.body.classList.remove('coach-visible'); }
+    localStorage.setItem('TraumaCraft_GuidedMode', guidedMode ? '1' : '0');
+    syncLearningRun();
   }
 
   function openBriefingForCase(c) {
@@ -621,6 +620,8 @@
     document.getElementById('briefingStory').textContent = guide ? guide.story : c.subtitle;
 
     const list = document.getElementById('briefingStepsList');
+    const safeTag = document.getElementById('briefingSafeTag');
+    if (safeTag) safeTag.textContent = window.icuSim?.noFail ? '🛡 PRACTICE: PATIENT CAN’T DIE' : '⏸ TIMER PAUSED';
     list.innerHTML = '';
     const steps = guide ? guide.steps : [c.learning || 'Assess vitals and stabilize the patient.'];
     steps.forEach((html) => {
@@ -708,19 +709,16 @@
 
   let currentHint = null;
   document.getElementById('btnCoachFocus')?.addEventListener('click', () => {
-    if (!currentHint) return;
-    if (currentHint.tab) switchDockTab(currentHint.tab);
-    if (currentHint.tool) {
-      const btn = document.querySelector(`.tool-btn[data-tool="${currentHint.tool}"]`);
-      if (btn && !btn.classList.contains('active')) btn.click();
-    }
+    const t = currentHint && resolveTarget(currentHint);
+    // Navigation steps are done for the player; treatments stay in their own hands.
+    if (t?.nav) t.el.click();
   });
 
   // React whenever a case loads
   window.addEventListener('icu-case-loaded', (e) => {
     const c = e.detail;
-    lastSpotlightKey = '';
-    if (guidedMode && c && !document.body.classList.contains('resus-mode-active')) {
+    syncLearningRun();
+    if (guidedMode && c) {
       openBriefingForCase(c);
     }
   });
@@ -732,6 +730,7 @@
 
     if (!guidedMode || sim.outcome !== 'Active') {
       coachBar.classList.add('hidden');
+      document.body.classList.remove('coach-visible');
       clearSpotlight();
       return;
     }
@@ -740,27 +739,23 @@
     const guide = CASE_GUIDES[sim.activeCase.id];
     if (!guide) return;
 
-    const hint = guide.evaluate(sim);
+    const isCardiacCase = sim.activeCase.id === 'case_03_vfib';
+    const inArrest = sim.isArrest || sim.rhythm === 'VTach';
+    const hint = inArrest && !isCardiacCase && !sim.activeCase.isSandbox ? { ...arrestHint(sim), step: 'EMERGENCY' } : fluidWait(sim, guide.evaluate(sim));
     currentHint = hint;
 
+    document.body.classList.add('coach-visible');
     coachStepBadge.textContent = hint.step || 'GUIDE';
     coachActionText.textContent = hint.action || '';
     coachWhyText.textContent = hint.why || '';
     coachBar.classList.toggle('is-done', !!hint.done);
 
-    const key = `${hint.tab || ''}|${hint.tool || ''}|${hint.drug || ''}|${hint.subBtn || ''}|${!!hint.done}`;
-    if (key !== lastSpotlightKey) {
-      lastSpotlightKey = key;
-      applySpotlight(hint);
-    } else {
-      // Keep tab pulse synced if user switches tabs manually
-      applySpotlight(hint);
-    }
+    applySpotlight(hint);
   }, 200);
 
   // Initial sync if case 0 already loaded before coach.js ran
   updateGuidedUI();
-  if (window.icuSim?.activeCase && guidedMode && !document.body.classList.contains('resus-mode-active')) {
+  if (window.icuSim?.activeCase && guidedMode) {
     openBriefingForCase(window.icuSim.activeCase);
   }
 })();
