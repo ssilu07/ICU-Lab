@@ -1,0 +1,275 @@
+name: Build & Deploy ICU Lab to Google Play Store
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+      - 'PlayStoreAssets/**'
+      - 'LatestBuildScreenshots*/**'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Google Play Release Track'
+        required: true
+        default: 'internal'
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      status:
+        description: 'Release Status (completed = immediate rollout, draft = manual review in Play Console)'
+        required: true
+        default: 'completed'
+        type: choice
+        options:
+          - completed
+          - draft
+          - inProgress
+          - halted
+      user_fraction:
+        description: 'Staged rollout fraction (only used when status = inProgress, e.g. 0.1 = 10%)'
+        required: false
+        default: ''
+        type: string
+      version_code:
+        description: 'Custom Version Code (leave empty for auto-increment)'
+        required: false
+        default: ''
+        type: string
+      version_name:
+        description: 'Custom Version Name (leave empty to use WebPreview/package.json)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playstore-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build & Publish Release Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: WebPreview/package-lock.json
+
+      - name: Set up Java JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle 9.5.0
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+
+      - name: Setup Android SDK (API 36)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
+
+      - name: Install WebPreview Dependencies
+        working-directory: WebPreview
+        run: npm ci
+
+      - name: Run Physiology Engine Tests
+        working-directory: WebPreview
+        run: node --test engine.test.js
+
+      - name: Build WebPreview Application
+        working-directory: WebPreview
+        run: npm run build
+
+      - name: Sync Web Assets into AndroidWebApp
+        run: |
+          rm -rf AndroidWebApp/app/src/main/assets/web
+          mkdir -p AndroidWebApp/app/src/main/assets/web
+          cp -R WebPreview/dist/. AndroidWebApp/app/src/main/assets/web/
+          ls -la AndroidWebApp/app/src/main/assets/web/
+
+      - name: Compute Version & Play Store Target
+        id: config
+        env:
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_STATUS: ${{ inputs.status }}
+          INPUT_USER_FRACTION: ${{ inputs.user_fraction }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          VAR_PLAY_TRACK: ${{ vars.PLAY_TRACK }}
+          VAR_PLAY_STATUS: ${{ vars.PLAY_STATUS }}
+        run: |
+          BASE_OFFSET=4
+          RUN_CODE=$((BASE_OFFSET + GITHUB_RUN_NUMBER))
+          LOCAL_CODE=$(grep -oE 'computedVersionCode.*:\s*[0-9]+' AndroidWebApp/app/build.gradle | grep -oE '[0-9]+' | tail -n 1 || echo 4)
+          LOCAL_NEXT=$((LOCAL_CODE + 1))
+          if [ "$LOCAL_NEXT" -gt "$RUN_CODE" ]; then
+            DEFAULT_CODE="$LOCAL_NEXT"
+          else
+            DEFAULT_CODE="$RUN_CODE"
+          fi
+
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            V_CODE="$INPUT_VERSION_CODE"
+          else
+            V_CODE="$DEFAULT_CODE"
+          fi
+
+          if [ -n "$INPUT_VERSION_NAME" ]; then
+            V_NAME="$INPUT_VERSION_NAME"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            V_NAME="${GITHUB_REF_NAME#v}"
+          else
+            V_NAME=$(node -p "require('./WebPreview/package.json').version")
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "$INPUT_TRACK" ]; then
+            TRACK="$INPUT_TRACK"
+          elif [ "${{ github.event_name }}" = "release" ] || [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TRACK="production"
+          elif [ -n "$VAR_PLAY_TRACK" ]; then
+            TRACK="$VAR_PLAY_TRACK"
+          else
+            TRACK="internal"
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "$INPUT_STATUS" ]; then
+            STATUS="$INPUT_STATUS"
+          elif [ -n "$VAR_PLAY_STATUS" ]; then
+            STATUS="$VAR_PLAY_STATUS"
+          else
+            STATUS="completed"
+          fi
+
+          USER_FRACTION="${INPUT_USER_FRACTION:-0.1}"
+
+          echo "VERSION_CODE=$V_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$V_NAME" >> "$GITHUB_ENV"
+          echo "PLAY_TRACK=$TRACK" >> "$GITHUB_ENV"
+          echo "PLAY_STATUS=$STATUS" >> "$GITHUB_ENV"
+          echo "PLAY_USER_FRACTION=$USER_FRACTION" >> "$GITHUB_ENV"
+
+          echo "Release config -> versionCode=$V_CODE, versionName=$V_NAME, track=$TRACK, status=$STATUS"
+
+      - name: Decode Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: python3 scripts/decode_keystore.py
+
+      - name: Build Signed Android App Bundle (AAB) & APK
+        env:
+          RELEASE_STORE_FILE: release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASS || '8750257510' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEYALIAS_NAME || env.ACTUAL_KEY_ALIAS || 'key0' }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEYALIAS_PASS || secrets.KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASS || '8750257510' }}
+        run: |
+          cd AndroidWebApp
+          gradle bundleRelease assembleRelease \
+            -PversionCode="${{ env.VERSION_CODE }}" \
+            -PversionName="${{ env.VERSION_NAME }}" \
+            --no-daemon --stacktrace
+
+      - name: Verify Signed Release Bundle
+        run: |
+          AAB_PATH="AndroidWebApp/app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB_PATH" ]; then
+            echo "::error::Release AAB was not produced at $AAB_PATH"
+            exit 1
+          fi
+          VERIFY_OUT="$(jarsigner -verify "$AAB_PATH" 2>&1 || true)"
+          if ! echo "$VERIFY_OUT" | grep -q "jar verified"; then
+            echo "::error::Release AAB signature verification failed!"
+            echo "$VERIFY_OUT" | head -n 30
+            exit 1
+          fi
+          echo "AAB signature verified successfully."
+          ls -lh "$AAB_PATH" AndroidWebApp/app/build/outputs/apk/release/*.apk
+
+      - name: Upload Build Artifacts (AAB & APK)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ICULab-v${{ env.VERSION_NAME }}-build-${{ env.VERSION_CODE }}
+          path: |
+            AndroidWebApp/app/build/outputs/bundle/release/*.aab
+            AndroidWebApp/app/build/outputs/apk/release/*.apk
+          retention-days: 30
+
+      - name: Check Play Store Service Account Secret
+        id: check_playstore_secret
+        env:
+          PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || secrets.PLAYSTORE_SERVICE_ACCOUNT_JSON || secrets.PLAY_CONFIG_JSON }}
+        run: |
+          if [ -z "$PLAY_STORE_JSON_KEY" ]; then
+            echo "has_secret=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Play Store service account secret (PLAY_STORE_JSON_KEY / GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) is not configured yet! Skipping Google Play upload. Signed AAB/APK are saved in GitHub Actions artifacts."
+          else
+            echo "has_secret=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy to Google Play Store
+        if: steps.check_playstore_secret.outputs.has_secret == 'true' && env.PLAY_STATUS != 'inProgress'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_JSON_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || secrets.PLAYSTORE_SERVICE_ACCOUNT_JSON || secrets.PLAY_CONFIG_JSON }}
+          packageName: com.royals.iculab
+          releaseFiles: AndroidWebApp/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ env.PLAY_TRACK }}
+          status: ${{ env.PLAY_STATUS }}
+          releaseName: ICU Lab v${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }})
+          whatsNewDirectory: distribution/whatsnew
+
+      - name: Deploy Staged Rollout to Google Play Store
+        if: steps.check_playstore_secret.outputs.has_secret == 'true' && env.PLAY_STATUS == 'inProgress'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_JSON_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || secrets.PLAYSTORE_SERVICE_ACCOUNT_JSON || secrets.PLAY_CONFIG_JSON }}
+          packageName: com.royals.iculab
+          releaseFiles: AndroidWebApp/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ env.PLAY_TRACK }}
+          status: inProgress
+          userFraction: ${{ env.PLAY_USER_FRACTION }}
+          releaseName: ICU Lab v${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }})
+          whatsNewDirectory: distribution/whatsnew
+
+      - name: Cleanup Decoded Keystore
+        if: always()
+        run: rm -f AndroidWebApp/app/release.jks
+
+      - name: Write Deployment Summary
+        if: always()
+        run: |
+          {
+            echo "### ICU Lab Play Store Release Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| **Package** | \`com.royals.iculab\` |"
+            echo "| **Version Name** | \`${VERSION_NAME}\` |"
+            echo "| **Version Code** | \`${VERSION_CODE}\` |"
+            echo "| **Track** | \`${PLAY_TRACK}\` |"
+            echo "| **Status** | \`${PLAY_STATUS}\` |"
+            echo "| **Play Upload** | \`${{ steps.check_playstore_secret.outputs.has_secret == 'true' && 'Attempted' || 'Skipped (missing PLAY_STORE_JSON_KEY)' }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

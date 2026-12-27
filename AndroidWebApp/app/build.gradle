@@ -11,23 +11,31 @@ android {
         applicationId 'com.royals.iculab'
         minSdk 26
         targetSdk 36
-        versionCode 4
-        versionName '1.3'
+        def computedVersionCode = project.hasProperty('versionCode') ? project.property('versionCode').toString().toInteger() : 4
+        def computedVersionName = project.hasProperty('versionName') ? project.property('versionName').toString() : '1.3'
+        versionCode computedVersionCode
+        versionName computedVersionName
     }
 
     signingConfigs {
         release {
-            storeFile file('../../iculab.jks')
-            storePassword '8750257510'
-            keyAlias 'key0'
-            keyPassword '8750257510'
+            def storeFilePath = System.getenv('RELEASE_STORE_FILE') ?: project.findProperty('RELEASE_STORE_FILE') ?: '../../iculab.jks'
+            def resolvedStoreFile = file(storeFilePath)
+            if (resolvedStoreFile.exists()) {
+                storeFile resolvedStoreFile
+                storePassword System.getenv('RELEASE_STORE_PASSWORD') ?: project.findProperty('RELEASE_STORE_PASSWORD') ?: '8750257510'
+                keyAlias System.getenv('RELEASE_KEY_ALIAS') ?: project.findProperty('RELEASE_KEY_ALIAS') ?: 'key0'
+                keyPassword System.getenv('RELEASE_KEY_PASSWORD') ?: project.findProperty('RELEASE_KEY_PASSWORD') ?: System.getenv('RELEASE_STORE_PASSWORD') ?: '8750257510'
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
