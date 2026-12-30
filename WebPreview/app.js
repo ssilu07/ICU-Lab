@@ -148,6 +148,7 @@ const plethBuf = new Float32Array(SAMPLES);
 let writeIdx = 0;
 let sweepAcc = 0;
 let cardiacPhase = 0;
+let waveformTime = 0;
 
 function gauss(x, c, s, a) {
   const d = (x - c) / s;
@@ -189,6 +190,16 @@ function evalPleth(p, t) {
   let scale = Math.max(0.12, Math.min(1.15, (sim.sys - sim.dia) / 42));
   if (sim.rhythm === 'VTach') scale *= 0.35;
   return ((gauss(shifted, 0.24, 0.075, 0.95) + gauss(shifted, 0.44, 0.095, 0.42)) - 0.35) * scale;
+}
+
+// Prime the sweep with the previous four seconds so the first visible monitor frame
+// already has a continuous trace instead of a long artificial flat segment.
+for (let i = 0; i < SAMPLES; i++) {
+  const t = (i - SAMPLES) / (SAMPLES / 4.0);
+  const bpm = sim.rhythm === 'Asystole' ? 0 : sim.rhythm === 'VFib' ? 240 : sim.rhythm === 'VTach' ? Math.max(165, sim.hr) : Math.max(25, sim.hr);
+  const phase = bpm > 0 ? (((t * bpm / 60) % 1) + 1) % 1 : 0;
+  ecgBuf[i] = evalECG(phase, t);
+  plethBuf[i] = evalPleth(phase, t);
 }
 
 function drawMonitorTrace(ctx, w, h, showNumerics) {
@@ -233,7 +244,7 @@ function drawMonitorTrace(ctx, w, h, showNumerics) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.shadowColor = ecgColor;
-  ctx.shadowBlur = isMobileCtx ? 0 : 9;
+  ctx.shadowBlur = isMobileCtx ? 4 : 9;
   ctx.beginPath();
   let penDown = false;
   for (let i = 0; i < SAMPLES; i++) {
@@ -420,12 +431,12 @@ function init3DScene() {
   const isHighQ = graphicsQuality === 'high';
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   renderer.setSize(initW, initH);
-  renderer.setPixelRatio(isMobile ? 1 : (isHighQ ? Math.min(window.devicePixelRatio || 1, 1.5) : 1));
+  renderer.setPixelRatio(isHighQ ? Math.min(window.devicePixelRatio || 1, isMobile ? 1.35 : 1.5) : 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  renderer.shadowMap.enabled = !isMobile && isHighQ;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = isHighQ;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
 
   renderer.domElement.addEventListener('webglcontextlost', (event) => {
@@ -449,7 +460,7 @@ function init3DScene() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.62;
+  scene.environmentIntensity = 0.50;
   pmrem.dispose();
 
   // Selective HDR Bloom Post-Processing Pipeline (desktop only — mobile renders direct to avoid multi-pass GPU stall)
@@ -483,11 +494,11 @@ function init3DScene() {
   // A. CINEMATIC 3-POINT + COOL CLINICAL RIM + DYNAMIC EMERGENCY LIGHTING
   // -------------------------------------------------------------------------
   // Cool Ambient Fill — Hospital Hallway / Ceiling Hemisphere (7200K Cool Steel-Blue)
-  const hemiFill = new THREE.HemisphereLight(0x9ec5e8, 0x101824, 0.42);
+  const hemiFill = new THREE.HemisphereLight(0x9ec5e8, 0x101824, 0.34);
   scene.add(hemiFill);
 
   // Cool Clinical Rim Light on Patient Rig (crisp cyan-steel silhouette separation)
-  const clinicalRim = new THREE.DirectionalLight(0x64e2ff, 1.35);
+  const clinicalRim = new THREE.DirectionalLight(0x64e2ff, 0.90);
   clinicalRim.position.set(-2.2, 2.35, -1.85);
   clinicalRim.target.position.set(-0.08, 1.04, 0.0);
   scene.add(clinicalRim);
@@ -498,10 +509,11 @@ function init3DScene() {
   surgSpot.position.set(0, 3.05, 0.05);
   surgSpot.target.position.set(-0.08, 0.96, 0);
   surgSpot.castShadow = isHighQ;
-  const shadowRes = isMobile ? 512 : 2048;
+  const shadowRes = isMobile ? 1024 : 2048;
   surgSpot.shadow.mapSize.set(shadowRes, shadowRes);
-  surgSpot.shadow.bias = -0.0004;
-  surgSpot.shadow.normalBias = 0.032;
+  surgSpot.shadow.bias = -0.00025;
+  surgSpot.shadow.normalBias = 0.018;
+  surgSpot.shadow.radius = isMobile ? 3 : 5;
   surgSpot.shadow.camera.near = 0.8;
   surgSpot.shadow.camera.far = 6.0;
   scene.add(surgSpot);
@@ -604,7 +616,7 @@ function init3DScene() {
   signFace.position.set(-0.62, 2.02, -1.86);
   scene.add(signFace);
 
-  const traumaSignGlow = new THREE.PointLight(0xff2b3e, 1.35, 5.2, 1.7);
+  const traumaSignGlow = new THREE.PointLight(0xff2b3e, 0.80, 5.2, 1.7);
   traumaSignGlow.position.set(-0.62, 1.98, -1.55);
   scene.add(traumaSignGlow);
 
@@ -690,6 +702,7 @@ function init3DScene() {
   // Antimicrobial Padded Mattress Leather (#1c2430, Roughness 0.58, pebbled bump)
   const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.068, 0.78), mats.mattressLeather);
   mattress.position.set(0, 0.908, 0);
+  mattress.castShadow = true;
   mattress.receiveShadow = true;
   tableGroup.add(mattress);
 
@@ -750,6 +763,31 @@ function init3DScene() {
   // -------------------------------------------------------------------------
   patientRig = buildPatientRig();
   scene.add(patientRig.root);
+
+  // Soft contact occlusion grounds the body on the mattress, including on phones where
+  // the real shadow map is intentionally small. It sits just above the mattress surface.
+  const contactCanvas = document.createElement('canvas');
+  contactCanvas.width = 512;
+  contactCanvas.height = 256;
+  const contactCtx = contactCanvas.getContext('2d');
+  contactCtx.translate(256, 128);
+  contactCtx.scale(1, 0.48);
+  const contactGrad = contactCtx.createRadialGradient(0, 0, 18, 0, 0, 246);
+  contactGrad.addColorStop(0, 'rgba(0,0,0,0.58)');
+  contactGrad.addColorStop(0.62, 'rgba(0,0,0,0.34)');
+  contactGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  contactCtx.fillStyle = contactGrad;
+  contactCtx.beginPath();
+  contactCtx.arc(0, 0, 246, 0, Math.PI * 2);
+  contactCtx.fill();
+  const contactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.06, 0.74),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(contactCanvas), transparent: true, depthWrite: false, opacity: 0.72 })
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.set(0.01, 0.9445, 0);
+  contactShadow.renderOrder = 1;
+  scene.add(contactShadow);
 
   // 3D Procedural Medical Tool Visuals anchored to Patient anatomical sockets
   ambuMesh = new THREE.Group();
@@ -883,6 +921,7 @@ function init3DScene() {
 
   monitorTexture = new THREE.CanvasTexture(monCanvas);
   monitorTexture.colorSpace = THREE.SRGBColorSpace;
+  monitorTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   // 1.8x HDR Emissive ECG/Pleth Screen so green/cyan traces bloom selectively!
   const screenMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1.44, 0.80),
@@ -1820,8 +1859,13 @@ function applyGraphicsQuality(quality) {
   localStorage.setItem(PREF_KEYS.QUALITY, graphicsQuality);
   const isHigh = graphicsQuality === 'high';
   if (renderer) {
-    renderer.setPixelRatio(isHigh ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
+    const isMobileQuality = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    renderer.setPixelRatio(isHigh ? Math.min(window.devicePixelRatio || 1, isMobileQuality ? 1.35 : 1.5) : 1);
     renderer.shadowMap.enabled = isHigh;
+    scene?.traverse((obj) => {
+      if (!obj.material) return;
+      (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((mat) => { mat.needsUpdate = true; });
+    });
     const w = Math.max(1, container.clientWidth || window.innerWidth);
     const h = Math.max(1, container.clientHeight || window.innerHeight);
     renderer.setSize(w, h);
@@ -2479,8 +2523,9 @@ function animate(now) {
   for (let s = 0; s < steps; s++) {
     const bpm = sim.rhythm === 'Asystole' ? 0 : sim.rhythm === 'VFib' ? 240 : sim.rhythm === 'VTach' ? Math.max(165, sim.hr) : Math.max(25, sim.hr);
     if (bpm > 0.1) cardiacPhase = (cardiacPhase + (bpm / 60) * stepDt) % 1;
-    ecgBuf[writeIdx] = evalECG(cardiacPhase, timeSec);
-    plethBuf[writeIdx] = evalPleth(cardiacPhase, timeSec);
+    waveformTime += stepDt;
+    ecgBuf[writeIdx] = evalECG(cardiacPhase, waveformTime);
+    plethBuf[writeIdx] = evalPleth(cardiacPhase, waveformTime);
     writeIdx = (writeIdx + 1) % SAMPLES;
   }
 

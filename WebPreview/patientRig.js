@@ -527,15 +527,36 @@ export function buildPatientRig() {
 
   const nitrileGloveMat = new THREE.MeshPhysicalMaterial({
     color: 0x0ea5c6,
-    roughness: 0.36,
-    metalness: 0.02,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.32
+    roughness: 0.44,
+    metalness: 0.0,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.42,
+    sheen: 0.08,
+    sheenColor: new THREE.Color(0x9be7f5),
+    envMapIntensity: 0.55
   });
-  const scrubSleeveMat = new THREE.MeshStandardMaterial({
-    color: 0x0d3b54,
-    roughness: 0.78,
-    metalness: 0.0
+  const rescuerSkinMat = new THREE.MeshPhysicalMaterial({
+    color: 0xb98264,
+    roughness: 0.60,
+    metalness: 0.0,
+    specularIntensity: 0.55,
+    sheen: 0.14,
+    sheenRoughness: 0.65,
+    sheenColor: new THREE.Color(0xc98a70),
+    envMapIntensity: 0.45
+  });
+  const sleeveBump = createDrapeFabricTexture();
+  sleeveBump.colorSpace = THREE.NoColorSpace;
+  const scrubSleeveMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0e425c,
+    roughness: 0.92,
+    metalness: 0.0,
+    bumpMap: sleeveBump,
+    bumpScale: 0.0012,
+    sheen: 0.24,
+    sheenRoughness: 0.86,
+    sheenColor: new THREE.Color(0x5f93a8),
+    envMapIntensity: 0.38
   });
 
   // Both hands reuse the anatomical hand sculpt: heel of one hand on the sternum, the other locked on top.
@@ -547,19 +568,36 @@ export function buildPatientRig() {
     hand.position.set(dx, dy, -0.036);
     hand.rotation.set(0, -Math.PI / 2 + twist, 0);
     cprHandsGroup.add(hand);
-    // Straight rescuer arm rising from the wrist on the far side of the table
-    const wrist = new THREE.Vector3(dx, dy + 0.002, -0.040), elbow = new THREE.Vector3(dx + (mirror ? 0.085 : -0.085), dy + 0.30, -0.200);
+    // Slightly bent rescuer arm: glove cuff, bare forearm, then a fabric scrub sleeve.
+    // Capsules and joint spheres avoid the hard-edged cylinder look in close-up.
+    const wrist = new THREE.Vector3(dx, dy + 0.002, -0.040);
+    const forearmMid = new THREE.Vector3(dx + (mirror ? 0.038 : -0.038), dy + 0.165, -0.128);
+    const elbow = new THREE.Vector3(dx + (mirror ? 0.088 : -0.088), dy + 0.305, -0.205);
     const limb = (a, b, ra, rb, mat) => {
-      const m = castRec(new THREE.Mesh(new THREE.CylinderGeometry(rb, ra, a.distanceTo(b), 18, 1), mat));
+      const radius = (ra + rb) * 0.5;
+      const length = Math.max(0.012, a.distanceTo(b) - radius * 1.15);
+      const m = castRec(new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 6, 20), mat));
       m.position.copy(a).add(b).multiplyScalar(0.5);
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      m.scale.set(1, 1, 0.88);
       cprHandsGroup.add(m);
+      return m;
     };
-    const cuff = wrist.clone().lerp(elbow, 0.30);
-    const ball = castRec(new THREE.Mesh(new THREE.SphereGeometry(0.027, 18, 14), nitrileGloveMat));
-    ball.position.copy(wrist); ball.scale.set(1.05, 0.80, 1); cprHandsGroup.add(ball);
-    limb(wrist, cuff, 0.0255, 0.034, nitrileGloveMat);
-    limb(wrist.clone().lerp(elbow, 0.27), elbow, 0.038, 0.052, scrubSleeveMat);
+    const joint = (p, r, mat, sy = 0.86) => {
+      const m = castRec(new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat));
+      m.position.copy(p);
+      m.scale.set(1.04, sy, 0.92);
+      cprHandsGroup.add(m);
+      return m;
+    };
+    const cuff = wrist.clone().lerp(forearmMid, 0.42);
+    joint(wrist, 0.027, nitrileGloveMat, 0.80);
+    limb(wrist, cuff, 0.0255, 0.031, nitrileGloveMat);
+    joint(cuff, 0.0325, nitrileGloveMat, 0.72);
+    limb(cuff, forearmMid, 0.030, 0.039, rescuerSkinMat);
+    joint(forearmMid, 0.041, scrubSleeveMat, 0.82);
+    limb(forearmMid, elbow, 0.041, 0.053, scrubSleeveMat);
+    joint(elbow, 0.052, scrubSleeveMat, 0.90);
   });
   sternumGroup.add(cprHandsGroup);
 

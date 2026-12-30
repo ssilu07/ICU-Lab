@@ -303,10 +303,10 @@ function createSkinTile() {
 export function createSkinSystem(lipColor) {
   const u = {
     uTile: { value: createSkinTile() }, uLip: { value: lipColor }, uSweat: { value: 0 }, uHives: { value: 0 },
-    uSSSWrap: { value: 0.38 }, uSSSColor: { value: new THREE.Color(0xc23a22) }, uSSSStrength: { value: 0.38 }
+    uSSSWrap: { value: 0.42 }, uSSSColor: { value: new THREE.Color(0xc23a22) }, uSSSStrength: { value: 0.48 }
   };
   const make = (name) => {
-    const m = new THREE.MeshPhysicalMaterial({ name, color: 0xffffff, vertexColors: true, roughness: 0.56, metalness: 0, specularIntensity: 0.75, sheen: 0.10, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xc98a70), envMapIntensity: 0.55 });
+    const m = new THREE.MeshPhysicalMaterial({ name, color: 0xffffff, vertexColors: true, roughness: 0.63, metalness: 0, specularIntensity: 0.58, sheen: 0.16, sheenRoughness: 0.62, sheenColor: new THREE.Color(0xc98a70), envMapIntensity: 0.45 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
       sh.vertexShader = sh.vertexShader
@@ -329,7 +329,7 @@ export function createSkinSystem(lipColor) {
           skFine = skX * skW.x + skY * skW.y + skZ * skW.z;
           vec3 skQ = vRest * 5.3 + 0.37;
           float blotch = dot(skW, vec3(texture2D(uTile, skQ.yz).a, texture2D(uTile, skQ.xz).a, texture2D(uTile, skQ.xy).a)) - 0.5;
-          diffuseColor.rgb *= vec3(1.0) + blotch * vec3(0.16, 0.34, 0.36) + (skFine.a - 0.5) * vec3(0.10, 0.16, 0.16);
+          diffuseColor.rgb *= vec3(1.0) + blotch * vec3(0.20, 0.40, 0.42) + (skFine.a - 0.5) * vec3(0.12, 0.19, 0.19);
           diffuseColor.rgb *= mix(0.93, 1.02, clamp(skFine.b, 0.0, 1.0));
           // urticaria: raised red welts with a paler centre
           if (uHives > 0.01) {
@@ -353,7 +353,7 @@ export function createSkinSystem(lipColor) {
           roughnessFactor = clamp(roughnessFactor, 0.16, 1.0);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           { vec3 g = vec3(0.0, skX.xy - 0.5) * skW.x + vec3(skY.x - 0.5, 0.0, skY.y - 0.5) * skW.y + vec3(skZ.xy - 0.5, 0.0) * skW.z;
-            normal = normalize(normal - normalMatrix * g * (0.17 + 0.30 * vMask.x) * (1.0 - vMask.z)); }`)
+            normal = normalize(normal - normalMatrix * g * (0.23 + 0.30 * vMask.x) * (1.0 - vMask.z)); }`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           float sssLum = clamp(dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
           float term = smoothstep(0.005, 0.10, sssLum) * (1.0 - smoothstep(0.10, 0.36, sssLum));

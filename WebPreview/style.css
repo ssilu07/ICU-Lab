@@ -891,7 +891,6 @@ body.full-window-mode .desktop-frame-controls {
   letter-spacing: 1px;
   color: var(--cyan);
 }
-.pkg-tag { font-size: 10px; color: var(--muted); }
 .drawer-x {
   width: 26px;
   height: 26px;
@@ -925,12 +924,15 @@ body.full-window-mode .desktop-frame-controls {
   flex-direction: column;
   gap: 14px;
   overflow-y: auto;
-  transition: transform 0.24s var(--smooth);
+  visibility: visible;
+  transition: transform 0.24s var(--smooth), visibility 0s linear 0s;
   transform: translateX(0);
 }
 .app-menu-drawer.collapsed {
   transform: translateX(106%);
+  visibility: hidden;
   pointer-events: none;
+  transition: transform 0.24s var(--smooth), visibility 0s linear 0.24s;
 }
 .menu-section { display: flex; flex-direction: column; gap: 8px; }
 .menu-lbl { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; letter-spacing: 1px; color: var(--muted); }

@@ -11,8 +11,8 @@ android {
         applicationId 'com.royals.iculab'
         minSdk 26
         targetSdk 36
-        def computedVersionCode = project.hasProperty('versionCode') ? project.property('versionCode').toString().toInteger() : 4
-        def computedVersionName = project.hasProperty('versionName') ? project.property('versionName').toString() : '1.3'
+        def computedVersionCode = project.hasProperty('versionCode') ? project.property('versionCode').toString().toInteger() : 5
+        def computedVersionName = project.hasProperty('versionName') ? project.property('versionName').toString() : '1.4'
         versionCode computedVersionCode
         versionName computedVersionName
     }
